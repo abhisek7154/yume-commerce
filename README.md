@@ -14,7 +14,7 @@ Yume is a Japanese-inspired design shop with separate buyer, seller and administ
 | [GitHub repository](https://github.com/abhisek7154/yume-commerce) | Application, source assets, tests and milestone history |
 | [Feature pull request](https://github.com/abhisek7154/yume-commerce/pull/1) | Implementation and review history |
 | Vercel frontend | [Live storefront](https://frontend-five-lemon-70.vercel.app/) connected to the Render API. |
-| Render API | [Live API health](https://yume-commerce-api.onrender.com/api/health). Razorpay checkout is unavailable until test credentials are configured. The optional no-charge simulation is currently disabled. |
+| Render API | [Live API health](https://yume-commerce-api.onrender.com/api/health). Stripe test checkout is unavailable until a test secret key is configured. The optional no-charge simulation is currently disabled. |
 | [Implementation report](docs/implementation-report.md) | Feature details, verification, challenges and limitations |
 
 ## Run locally
@@ -28,7 +28,7 @@ npm run dev
 
 Open [the local storefront](http://localhost:5173). The API exposes [its health endpoint](http://localhost:4000/api/health). A first local start creates the catalog and local demo accounts in `backend/data/`. The Vite development server proxies `/api` to port 4000.
 
-Local browsing, login and studio management work without provider keys. The sign-in dialog has local demo-account shortcuts while `DEMO_ACCOUNTS` is enabled. Set `DEMO_PAYMENTS=true` to exercise the checkout flow without collecting money. For actual payments, set it to `false` and configure Razorpay test credentials with automatic capture enabled.
+Local browsing, login and studio management work without provider keys. The sign-in dialog has local demo-account shortcuts while `DEMO_ACCOUNTS` is enabled. Set `DEMO_PAYMENTS=true` to exercise the checkout flow without collecting money. For provider-backed test checkout, configure Stripe's server-side `sk_test_` key or Razorpay test credentials.
 
 For a private production install, set `DEMO_ACCOUNTS=false` and configure a private `ADMIN_EMAIL` and `ADMIN_PASSWORD`. The private admin page is available at `/admin`, has no storefront navigation link, and requires that admin account. Server-side role checks still protect every admin API. Existing public demo accounts are disabled and their sessions revoked when a production instance starts with private-admin settings.
 
@@ -37,7 +37,7 @@ For a private production install, set `DEMO_ACCOUNTS=false` and configure a priv
 | Path | Purpose |
 | --- | --- |
 | `frontend/` | React, Vite, Lucide icons and locally bundled DM Sans and Instrument Serif fonts |
-| `backend/` | Express, scrypt password hashing, signed Cloudinary requests and Razorpay Orders and Payments APIs |
+| `backend/` | Express, scrypt password hashing, signed Cloudinary requests, Razorpay Orders/Payments and Stripe Checkout Sessions |
 | `backend/src/schema.sql` | PostgreSQL schema, foreign keys, role checks, order snapshots and uniqueness constraints |
 | `shared/` | Original seed catalog shared by the database initializer and standalone storefront preview |
 | `scripts/browser-smoke.mjs` | Isolated browser checks and optional screenshot capture |
@@ -53,7 +53,7 @@ The local database runs through PGlite. On Render the API uses managed PostgreSQ
 | Catalog | The API combines keyword, category, minimum and maximum price, and sort order. The responsive grid opens product details and supports wishlist and bag actions. |
 | Inventory | Sellers manage their own products. Admins manage the entire catalog. New images upload directly from the browser to Cloudinary. The API checks the upload receipt and stores the URL. |
 | Wishlist and bag | Both persist per account. Buyers can adjust quantities, remove pieces and see their bag count across pages. |
-| Checkout | The API calculates orders and records them transactionally. Razorpay test/live payments require server-side credentials and captured-payment verification. An explicitly enabled simulated mode creates clearly labelled no-charge demo orders and never contacts Razorpay. |
+| Checkout | The API prices orders server-side and records them transactionally. Stripe test mode redirects to hosted Checkout and verifies a paid session server-side; Razorpay test/live payments use signature and capture verification. An explicitly enabled simulated mode creates no-charge demo orders without contacting a provider. |
 | Dashboards | Buyers see their purchases. Sellers see the lines they supplied. Admins view sales totals, manage accounts and update order fulfillment. |
 | Hosting and verification | Vercel builds the frontend workspace. Render service and database definitions are in the root Blueprint. See the deployment table for live status. |
 
@@ -67,20 +67,21 @@ The local database runs through PGlite. On Render the API uses managed PostgreSQ
 | `DATABASE_URL` | PostgreSQL connection string, required in production |
 | `LOCAL_DATA_DIR` | Development PGlite directory, relative to the backend workspace |
 | `DEMO_ACCOUNTS` | Default on locally and off in production. Keep it off for a private installation. |
-| `DEMO_PAYMENTS` | Default off. When true, enables a clearly labelled simulated checkout that creates demo orders but does not collect or verify payment. It takes precedence over Razorpay keys. |
+| `DEMO_PAYMENTS` | Default off. When true, enables a clearly labelled simulated checkout that creates demo orders but does not collect or verify payment. It takes precedence over Stripe and Razorpay keys. |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Private admin identity, required when demo accounts are off. Minimum password length is 12. Startup reconciles this identity and disables other administrators. |
 | `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | Cloudinary environment for signed uploads |
 | `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` | Keep these server-only. Use an `rzp_test_` key ID for testing or `rzp_live_` for real payments. Enable automatic capture in Razorpay. |
+| `STRIPE_SECRET_KEY` | Keep this server-only. An `sk_test_` key enables Stripe hosted test checkout. When configured, Stripe test mode is preferred over Razorpay; no live Stripe key is accepted. |
 | `VITE_API_BASE` | Set to the live Render HTTPS origin followed by `/api` in Vercel. Local development defaults to `/api`. |
 
 Demo accounts are created for local development only. If upgrading a database that already contains demo accounts, the first private startup disables those accounts and revokes their sessions. Store the private admin credentials and payment secrets in the hosting provider's secret environment settings, not in source control or `VITE_` variables.
 
 ## Deploy
 
-1. In Render, create a Blueprint from this repository and its root [render.yaml](render.yaml). It provisions a free web service and a PostgreSQL database in Singapore with demo accounts disabled. Set `ADMIN_EMAIL`, `ADMIN_PASSWORD`, and `FRONTEND_ORIGIN`, and configure Cloudinary in Render's private environment settings. To enable the public, no-charge demo, set `DEMO_PAYMENTS=true`. Actual Razorpay checkout requires verified merchant onboarding and server-side keys; when ready for real payments, set `DEMO_PAYMENTS=false` and configure the provider credentials.
+1. In Render, create a Blueprint from this repository and its root [render.yaml](render.yaml). It provisions a free web service and a PostgreSQL database in Singapore with demo accounts disabled. Set `ADMIN_EMAIL`, `ADMIN_PASSWORD`, and `FRONTEND_ORIGIN`, and configure Cloudinary in Render's private environment settings. For Stripe test checkout, add an `sk_test_` value to `STRIPE_SECRET_KEY`; for Razorpay, use test credentials. To enable the no-charge simulation instead, set `DEMO_PAYMENTS=true`. Use Stripe's [test card numbers](https://docs.stripe.com/testing) only in test mode; test transactions do not move real funds.
 2. Check `/api/health` on the assigned Render URL. A healthy database returns `{"status":"ok"}`.
 3. In Vercel, import the repository with root directory `frontend`, preset Vite, build command `npm run build` and output directory `dist`. Set `VITE_API_BASE` to the Render URL including `/api`, then redeploy.
-4. Sign in with the private admin account at `/admin`. Public buyers can register, while seller accounts can be granted by the admin. In demo mode, complete a clearly labelled no-charge simulated checkout; do not represent it as a Razorpay transaction.
+4. Sign in with the private admin account at `/admin`. Public buyers can register, while seller accounts can be granted by the admin. Stripe test checkout redirects to Stripe-hosted checkout and finalizes an order only after Stripe confirms payment. Use test card details only.
 
 The free Render plan has service sleep and database lifetime limits. [Render free instance documentation](https://render.com/docs/free)
 

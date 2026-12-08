@@ -459,6 +459,175 @@ test("Demo checkout creates a no-charge order once and clears only purchased car
   }
 });
 
+test("Stripe test checkout verifies the paid hosted session and completes once", async () => {
+  const stripeSettings = { ...settings, localData: "memory://", demoPayments: false };
+  const stripeDb = await openDatabase(stripeSettings);
+  const sessions = new Map();
+  const stripeGateway = {
+    mode: "stripe-test",
+    async create(amount, attemptId, items, userId) {
+      const session = {
+        id: "cs_test_" + randomUUID().replaceAll("-", ""),
+        url: "https://checkout.stripe.com/c/pay/test",
+        amount_total: amount,
+        currency: "inr",
+        status: "open",
+        payment_status: "unpaid",
+        mode: "payment",
+        client_reference_id: attemptId,
+        metadata: { attempt_id: attemptId, user_id: userId },
+        payment_intent: null,
+        items,
+      };
+      sessions.set(session.id, session);
+      return session;
+    },
+    async stripeSession(id) {
+      return sessions.get(id);
+    },
+  };
+  let stripeServer;
+  try {
+    await seed(stripeDb, stripeSettings);
+    stripeServer = createApp(stripeDb, stripeSettings, stripeGateway).listen(
+      0,
+      "127.0.0.1",
+    );
+    await new Promise((resolve) => stripeServer.once("listening", resolve));
+    const stripeBase =
+      "http://127.0.0.1:" + stripeServer.address().port + "/api";
+    const call = async (
+      path,
+      { token, method = "GET", body, status = 200 } = {},
+    ) => {
+      const response = await fetch(stripeBase + path, {
+        method,
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: "Bearer " + token } : {}),
+        },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+      const data = await response.json();
+      assert.equal(response.status, status, JSON.stringify(data));
+      return data;
+    };
+    assert.equal((await call("/settings")).paymentMode, "stripe-test");
+    const session = await call("/auth/login", {
+      method: "POST",
+      body: { email: "buyer@yume.example", password: "YumeDemo24!" },
+    });
+    const seller = await call("/auth/login", {
+      method: "POST",
+      body: { email: "sales@yume.example", password: "YumeDemo24!" },
+    });
+    const product = (await call("/catalog")).products[0];
+    await call("/bag/cart/" + product.id, {
+      token: session.token,
+      method: "PUT",
+      body: { quantity: 2 },
+    });
+    const checkout = await call("/checkout", {
+      token: session.token,
+      method: "POST",
+    });
+    assert.equal(checkout.stripe, true);
+    assert.equal(checkout.paid, false);
+    assert.equal(checkout.amount, product.price * 2);
+    assert.equal(checkout.checkout_url, "https://checkout.stripe.com/c/pay/test");
+    const reused = await call("/checkout", {
+      token: session.token,
+      method: "POST",
+    });
+    assert.equal(reused.session_id, checkout.session_id);
+    await call("/checkout/stripe/verify", {
+      token: seller.token,
+      method: "POST",
+      body: { session_id: checkout.session_id },
+      status: 404,
+    });
+    await call("/checkout/stripe/verify", {
+      token: session.token,
+      method: "POST",
+      body: { session_id: checkout.session_id },
+      status: 409,
+    });
+    Object.assign(sessions.get(checkout.session_id), {
+      status: "complete",
+      payment_status: "paid",
+      payment_intent: "pi_test_" + randomUUID().replaceAll("-", ""),
+    });
+    const receipts = await Promise.all([
+      call("/checkout/stripe/verify", {
+        token: session.token,
+        method: "POST",
+        body: { session_id: checkout.session_id },
+      }),
+      call("/checkout/stripe/verify", {
+        token: session.token,
+        method: "POST",
+        body: { session_id: checkout.session_id },
+      }),
+    ]);
+    assert.equal(receipts[0].id, receipts[1].id);
+    assert.equal((await call("/orders", { token: session.token })).length, 1);
+    assert.deepEqual((await call("/bag", { token: session.token })).cart, []);
+  } finally {
+    if (stripeServer)
+      await new Promise((resolve) => stripeServer.close(resolve));
+    await stripeDb.close();
+  }
+});
+
+test("Stripe gateway creates a server-priced Checkout Session with its secret key", async () => {
+  const originalFetch = globalThis.fetch;
+  const requests = [];
+  const session = {
+    id: "cs_test_fixture",
+    url: "https://checkout.stripe.com/c/pay/fixture",
+    amount_total: 2500,
+    currency: "inr",
+    mode: "payment",
+  };
+  globalThis.fetch = async (url, options) => {
+    requests.push({ url, options });
+    return new Response(JSON.stringify(session), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  };
+  try {
+    const stripe = razorpay({
+      stripeSecretKey: "sk_test_fixture",
+      origin: "https://shop.example",
+    });
+    assert.equal(stripe.mode, "stripe-test");
+    await stripe.create(
+      2500,
+      "attempt-fixture",
+      [{ name: "Test lamp", price: 2500, quantity: 1 }],
+      "user-fixture",
+    );
+    await stripe.stripeSession(session.id);
+    assert.equal(requests.length, 2);
+    assert.equal(requests[0].url, "https://api.stripe.com/v1/checkout/sessions");
+    assert.equal(requests[0].options.headers.Authorization, "Bearer sk_test_fixture");
+    const form = new URLSearchParams(requests[0].options.body);
+    assert.equal(form.get("mode"), "payment");
+    assert.equal(form.get("line_items[0][price_data][currency]"), "inr");
+    assert.equal(form.get("line_items[0][price_data][unit_amount]"), "2500");
+    assert.equal(form.get("line_items[0][quantity]"), "1");
+    assert.equal(form.get("metadata[attempt_id]"), "attempt-fixture");
+    assert.match(form.get("success_url"), /session_id=\{CHECKOUT_SESSION_ID\}/);
+    assert.equal(
+      requests[1].url,
+      "https://api.stripe.com/v1/checkout/sessions/cs_test_fixture",
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test("Razorpay gateway accepts test and live key IDs but rejects unknown key types", async () => {
   const originalFetch = globalThis.fetch;
   const calls = [];

@@ -220,13 +220,49 @@ function App() {
   const pendingKey = "yume.payment." + (user?.id || "guest");
   async function verify(details) {
     sessionStorage.setItem(pendingKey, JSON.stringify(details));
-    await api("/checkout/verify", { method: "POST", body: details });
+    const isStripe = !!details.stripe_session_id;
+    await api(isStripe ? "/checkout/stripe/verify" : "/checkout/verify", {
+      method: "POST",
+      body: isStripe ? { session_id: details.stripe_session_id } : details,
+    });
     sessionStorage.removeItem(pendingKey);
     setBag(await api("/bag"));
     setPaymentError("");
     go("orders");
-    notify("Payment verified. Your order has been saved.");
+    notify(
+      isStripe
+        ? "Stripe test payment verified. Your order has been saved."
+        : "Payment verified. Your order has been saved.",
+    );
   }
+  useEffect(() => {
+    if (!ready) return;
+    const params = new URLSearchParams(location.search);
+    const checkout = params.get("checkout");
+    if (checkout === "cancel") {
+      history.replaceState(null, "", location.pathname + location.hash);
+      setPaymentError("");
+      go("bag");
+      notify("Stripe Checkout canceled. Your bag is unchanged.");
+      return;
+    }
+    if (checkout !== "success" || !user) return;
+    const sessionId = params.get("session_id");
+    history.replaceState(null, "", location.pathname + location.hash);
+    go("bag");
+    if (!sessionId) {
+      setPaymentError("Stripe did not return a checkout session.");
+      return;
+    }
+    lock.current = true;
+    setWorking(true);
+    verify({ stripe_session_id: sessionId })
+      .catch((e) => setPaymentError(e.message))
+      .finally(() => {
+        lock.current = false;
+        setWorking(false);
+      });
+  }, [ready, user]);
   async function checkout() {
     if (lock.current) return;
     lock.current = true;
@@ -253,6 +289,16 @@ function App() {
         setPaymentError("");
         go("orders");
         notify("Demo order completed — no payment was collected.");
+        release();
+        return;
+      }
+      if (order.stripe) {
+        if (order.paid) {
+          await verify({ stripe_session_id: order.session_id });
+          release();
+          return;
+        }
+        window.location.assign(order.checkout_url);
         release();
         return;
       }

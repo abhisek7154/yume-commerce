@@ -213,16 +213,20 @@ export function Bag({
                 ? "Complete demo order"
                 : paymentMode === "unavailable"
                   ? "Checkout unavailable"
-                  : "Checkout"}
+                  : paymentMode === "stripe-test"
+                    ? "Continue to Stripe test checkout"
+                      : "Checkout"}
         </button>
         <small>
           {paymentMode === "demo"
             ? "Demo checkout — no payment will be collected."
-            : paymentMode === "live"
-              ? "Secure checkout powered by Razorpay."
-              : paymentMode === "test"
-                ? "Test checkout powered by Razorpay."
-                : "Checkout is being configured."}
+            : paymentMode === "stripe-test"
+              ? "Stripe test mode — use test card details only; no real charge."
+              : paymentMode === "live"
+                ? "Secure checkout powered by Razorpay."
+                : paymentMode === "test"
+                  ? "Test checkout powered by Razorpay."
+                  : "Checkout is being configured."}
         </small>
       </aside>
     </div>

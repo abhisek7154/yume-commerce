@@ -21,4 +21,5 @@ export const config = {
   cloudSecret: env.CLOUDINARY_API_SECRET,
   razorKey: env.RAZORPAY_KEY_ID,
   razorSecret: env.RAZORPAY_KEY_SECRET,
+  stripeSecretKey: env.STRIPE_SECRET_KEY,
 };

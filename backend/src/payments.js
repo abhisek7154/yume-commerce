@@ -5,6 +5,8 @@ import { requireValue } from "./http.js";
 
 export function paymentMode(settings) {
   if (settings.demoPayments) return "demo";
+  if (/^sk_test_[a-zA-Z0-9]+$/.test(settings.stripeSecretKey || ""))
+    return "stripe-test";
   if (
     !settings.razorSecret ||
     !/^(rzp_test_|rzp_live_)[a-zA-Z0-9]+$/.test(settings.razorKey || "")
@@ -47,13 +49,87 @@ export function razorpay(settings) {
     );
     return response.json();
   }
+  async function stripeRequest(path, body) {
+    requireValue(
+      mode === "stripe-test",
+      503,
+      "Stripe test checkout needs a valid server-side test key.",
+    );
+    let response;
+    try {
+      response = await fetch("https://api.stripe.com/v1/" + path, {
+        method: body ? "POST" : "GET",
+        headers: {
+          Authorization: "Bearer " + settings.stripeSecretKey,
+          "Content-Type": "application/x-www-form-urlencoded",
+        },
+        body,
+        signal: AbortSignal.timeout(12000),
+      });
+    } catch {
+      requireValue(false, 502, "Stripe is unreachable. Please try again.");
+    }
+    requireValue(
+      response.ok,
+      502,
+      "Stripe could not process this request. Please check the test account and try again.",
+    );
+    return response.json();
+  }
+  async function createStripeCheckout(amount, attemptId, items, userId) {
+    const form = new URLSearchParams();
+    form.set("mode", "payment");
+    form.set(
+      "success_url",
+      settings.origin.replace(/\/$/, "") +
+        "/?checkout=success&session_id={CHECKOUT_SESSION_ID}#/bag",
+    );
+    form.set(
+      "cancel_url",
+      settings.origin.replace(/\/$/, "") + "/?checkout=cancel#/bag",
+    );
+    form.set("client_reference_id", attemptId);
+    form.set("metadata[attempt_id]", attemptId);
+    form.set("metadata[user_id]", userId);
+    items.forEach((item, index) => {
+      form.set(
+        `line_items[${index}][price_data][currency]`,
+        "inr",
+      );
+      form.set(
+        `line_items[${index}][price_data][unit_amount]`,
+        String(item.price),
+      );
+      form.set(
+        `line_items[${index}][price_data][product_data][name]`,
+        item.name,
+      );
+      form.set(`line_items[${index}][quantity]`, String(item.quantity));
+    });
+    const session = await stripeRequest("checkout/sessions", form.toString());
+    requireValue(
+      session.id &&
+        /^cs_test_[a-zA-Z0-9]+$/.test(session.id) &&
+        session.amount_total === amount &&
+        session.currency === "inr" &&
+        typeof session.url === "string" &&
+        session.url.startsWith("https://checkout.stripe.com/"),
+      502,
+      "Stripe returned an inconsistent test checkout.",
+    );
+    return session;
+  }
   return {
     key: settings.razorKey,
     secret: settings.razorSecret,
     mode,
-    create: (amount, receipt) =>
-      request("orders", { amount, currency: "INR", receipt }),
+    create: (amount, receipt, items, userId) =>
+      mode === "stripe-test"
+        ? createStripeCheckout(amount, receipt, items, userId)
+        : request("orders", { amount, currency: "INR", receipt }),
     payment: (id) => request("payments/" + encodeURIComponent(id)),
+    stripeSession: (id) =>
+      stripeRequest("checkout/sessions/" + encodeURIComponent(id)),
   };
 }
 async function completeAttempt(tx, attempt, user, payment) {
@@ -125,10 +201,16 @@ export function paymentRoutes(app, db, gateway) {
         "This bag exceeds the checkout limit of ₹10,00,000.",
       );
       const snapshot = JSON.stringify(items);
+      const provider =
+        gateway.mode === "demo"
+          ? "demo"
+          : gateway.mode === "stripe-test"
+            ? "stripe-test"
+            : "razorpay";
       const existing = await one(
         tx,
-        "SELECT a.* FROM checkout_attempts a LEFT JOIN orders o ON o.attempt_id=a.id WHERE a.user_id=$1 AND a.items=$2::jsonb AND o.id IS NULL AND (left(a.provider_order,11)='demo_order_')=$3 AND a.created_at>now()-interval '15 minutes' ORDER BY a.created_at DESC LIMIT 1",
-        [user, snapshot, gateway.mode === "demo"],
+        "SELECT a.* FROM checkout_attempts a LEFT JOIN orders o ON o.attempt_id=a.id WHERE a.user_id=$1 AND a.items=$2::jsonb AND o.id IS NULL AND (CASE WHEN left(a.provider_order,11)='demo_order_' THEN 'demo' WHEN left(a.provider_order,8)='cs_test_' THEN 'stripe-test' ELSE 'razorpay' END)=$3 AND a.created_at>now()-interval '15 minutes' ORDER BY a.created_at DESC LIMIT 1",
+        [user, snapshot, provider],
       );
       if (existing) return existing;
       const id = randomUUID();
@@ -139,18 +221,41 @@ export function paymentRoutes(app, db, gateway) {
               amount,
               currency: "INR",
             }
-          : await gateway.create(amount, id);
-      requireValue(
-        order.id && order.amount === amount && order.currency === "INR",
-        502,
-        "Razorpay returned an inconsistent order.",
-      );
+          : await gateway.create(amount, id, items, user);
+      if (gateway.mode !== "demo" && gateway.mode !== "stripe-test")
+        requireValue(
+          order.id && order.amount === amount && order.currency === "INR",
+          502,
+          "Razorpay returned an inconsistent order.",
+        );
       return one(
         tx,
         "INSERT INTO checkout_attempts(id,user_id,provider_order,amount,items) VALUES($1,$2,$3,$4,$5::jsonb) RETURNING *",
         [id, user, order.id, amount, snapshot],
       );
     });
+    if (gateway.mode === "stripe-test") {
+      const session = await gateway.stripeSession(attempt.provider_order);
+      requireValue(
+        session.id === attempt.provider_order &&
+          session.amount_total === attempt.amount &&
+          session.currency === "inr" &&
+          (session.payment_status === "paid" ||
+            (typeof session.url === "string" &&
+              session.url.startsWith("https://checkout.stripe.com/"))),
+        502,
+        "Stripe returned an inconsistent test checkout.",
+      );
+      res.json({
+        stripe: true,
+        session_id: session.id,
+        checkout_url: session.url,
+        paid: session.payment_status === "paid",
+        amount: attempt.amount,
+        currency: "INR",
+      });
+      return;
+    }
     res.json({
       order_id: attempt.provider_order,
       key: gateway.key,
@@ -185,6 +290,52 @@ export function paymentRoutes(app, db, gateway) {
       return completeAttempt(tx, attempt, req.user.id, payment);
     });
     res.json({ id: result, demo: true });
+  });
+  app.post("/api/checkout/stripe/verify", guard(), async (req, res) => {
+    requireValue(
+      gateway.mode === "stripe-test" && gateway.stripeSession,
+      503,
+      "Stripe test checkout is not configured.",
+    );
+    const sessionId = req.body.session_id;
+    requireValue(
+      typeof sessionId === "string" && /^cs_test_[a-zA-Z0-9]+$/.test(sessionId),
+      400,
+      "Invalid Stripe checkout session.",
+    );
+    const result = await db.transaction(async (tx) => {
+      await tx.query("SELECT id FROM users WHERE id=$1 FOR UPDATE", [
+        req.user.id,
+      ]);
+      const attempt = await one(
+        tx,
+        "SELECT * FROM checkout_attempts WHERE provider_order=$1 AND user_id=$2 FOR UPDATE",
+        [sessionId, req.user.id],
+      );
+      requireValue(attempt, 404, "Checkout not found.");
+      const session = await gateway.stripeSession(sessionId);
+      const payment =
+        typeof session.payment_intent === "string"
+          ? session.payment_intent
+          : session.payment_intent?.id;
+      requireValue(
+        session.id === attempt.provider_order &&
+          session.status === "complete" &&
+          session.payment_status === "paid" &&
+          session.mode === "payment" &&
+          session.client_reference_id === attempt.id &&
+          session.metadata?.attempt_id === attempt.id &&
+          session.metadata?.user_id === req.user.id &&
+          session.amount_total === attempt.amount &&
+          session.currency === "inr" &&
+          typeof payment === "string" &&
+          payment.length <= 255,
+        409,
+        "Stripe has not confirmed this test payment yet.",
+      );
+      return completeAttempt(tx, attempt, req.user.id, payment);
+    });
+    res.json({ id: result, stripe: true });
   });
   app.post("/api/checkout/verify", guard(), async (req, res) => {
     const {

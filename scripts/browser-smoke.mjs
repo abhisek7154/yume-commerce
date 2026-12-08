@@ -128,6 +128,50 @@ try {
   await page.getByRole("button", { name: "Shopping bag, 2 items" }).waitFor();
   await page.reload();
   await page.getByRole("button", { name: "Shopping bag, 2 items" }).waitFor();
+  await page.route("**/api/settings", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ demoAccounts: true, paymentMode: "stripe-test" }),
+    }),
+  );
+  await page.route("**/api/checkout", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        stripe: true,
+        paid: false,
+        session_id: "cs_test_browser",
+        checkout_url:
+          origin + "/?checkout=success&session_id=cs_test_browser#/bag",
+      }),
+    }),
+  );
+  await page.route("**/api/checkout/stripe/verify", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ id: "browser-test-order", stripe: true }),
+    }),
+  );
+  await page.reload();
+  await page.getByRole("button", { name: "Shopping bag, 2 items" }).waitFor();
+  await page
+    .getByRole("button", { name: "Continue to Stripe test checkout", exact: true })
+    .click();
+  await page
+    .locator(".toast")
+    .getByText(/Stripe test payment verified/i)
+    .waitFor();
+  await page.unroute("**/api/settings");
+  await page.unroute("**/api/checkout");
+  await page.unroute("**/api/checkout/stripe/verify");
+  await page.getByRole("button", { name: "Shopping bag, 2 items" }).click();
+  await page.reload();
+  await page
+    .getByRole("button", { name: "Complete demo order", exact: true })
+    .waitFor();
   await page
     .getByRole("button", { name: "Complete demo order", exact: true })
     .click();
@@ -167,7 +211,7 @@ try {
   await page.getByText("buyer@yume.example").waitFor();
   assert.deepEqual(errors, []);
   console.log(
-    "Desktop, mobile, logo motion, reduced motion, filters, buyer bag and wishlist, no-charge demo checkout, and admin studio passed.",
+    "Desktop, mobile, logo motion, reduced motion, filters, buyer bag and wishlist, Stripe test return flow, no-charge demo checkout, and admin studio passed.",
   );
 } finally {
   await browser?.close();
