@@ -200,17 +200,29 @@ export function Bag({
           <b>Total</b>
           <b>{money(total)}</b>
         </div>
-        <button className="primary full" disabled={working} onClick={checkout}>
+        <button
+          className="primary full"
+          disabled={working || (paymentMode === "unavailable" && !retry)}
+          onClick={checkout}
+        >
           {working
             ? "Please wait…"
             : retry
               ? "Retry payment verification"
-              : "Checkout"}
+              : paymentMode === "demo"
+                ? "Complete demo order"
+                : paymentMode === "unavailable"
+                  ? "Checkout unavailable"
+                  : "Checkout"}
         </button>
         <small>
-          {paymentMode === "live"
-            ? "Secure checkout powered by Razorpay"
-            : "Test checkout powered by Razorpay"}
+          {paymentMode === "demo"
+            ? "Demo checkout — no payment will be collected."
+            : paymentMode === "live"
+              ? "Secure checkout powered by Razorpay."
+              : paymentMode === "test"
+                ? "Test checkout powered by Razorpay."
+                : "Checkout is being configured."}
         </small>
       </aside>
     </div>

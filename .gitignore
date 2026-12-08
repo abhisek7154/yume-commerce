@@ -8,3 +8,4 @@ data/
 .vercel/
 test-results/
 playwright-report/
+yume-private-credentials.txt

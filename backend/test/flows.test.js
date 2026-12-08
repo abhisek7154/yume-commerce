@@ -388,6 +388,77 @@ test("Private startup disables demo access and reconciles exactly one administra
   }
 });
 
+test("Demo checkout creates a no-charge order once and clears only purchased cart quantities", async () => {
+  const demoSettings = {
+    ...settings,
+    localData: "memory://",
+    demoPayments: true,
+  };
+  const demoDb = await openDatabase(demoSettings);
+  let demoServer;
+  try {
+    await seed(demoDb, demoSettings);
+    demoServer = createApp(demoDb, demoSettings).listen(0, "127.0.0.1");
+    await new Promise((resolve) => demoServer.once("listening", resolve));
+    const demoBase = "http://127.0.0.1:" + demoServer.address().port + "/api";
+    const call = async (path, { token, method = "GET", body } = {}) => {
+      const response = await fetch(demoBase + path, {
+        method,
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: "Bearer " + token } : {}),
+        },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+      const data = response.status === 204 ? null : await response.json();
+      assert.equal(response.status, 200, JSON.stringify(data));
+      return data;
+    };
+    assert.equal((await call("/settings")).paymentMode, "demo");
+    const session = await call("/auth/login", {
+      method: "POST",
+      body: { email: "buyer@yume.example", password: "YumeDemo24!" },
+    });
+    const product = (await call("/catalog")).products[0];
+    await call("/bag/cart/" + product.id, {
+      token: session.token,
+      method: "PUT",
+      body: { quantity: 2 },
+    });
+    const checkout = await call("/checkout", {
+      token: session.token,
+      method: "POST",
+      body: { amount: 1 },
+    });
+    assert.equal(checkout.demo, true);
+    assert.equal(checkout.amount, product.price * 2);
+    assert.equal(checkout.key, undefined);
+    const reused = await call("/checkout", {
+      token: session.token,
+      method: "POST",
+    });
+    assert.equal(reused.order_id, checkout.order_id);
+    const completed = await call("/checkout/demo/complete", {
+      token: session.token,
+      method: "POST",
+      body: { order_id: checkout.order_id },
+    });
+    const repeated = await call("/checkout/demo/complete", {
+      token: session.token,
+      method: "POST",
+      body: { order_id: checkout.order_id },
+    });
+    assert.equal(completed.demo, true);
+    assert.equal(repeated.id, completed.id);
+    assert.equal((await call("/orders", { token: session.token })).length, 1);
+    assert.deepEqual((await call("/bag", { token: session.token })).cart, []);
+  } finally {
+    if (demoServer)
+      await new Promise((resolve) => demoServer.close(resolve));
+    await demoDb.close();
+  }
+});
+
 test("Razorpay gateway accepts test and live key IDs but rejects unknown key types", async () => {
   const originalFetch = globalThis.fetch;
   const calls = [];

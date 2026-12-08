@@ -244,6 +244,18 @@ function App() {
         return;
       }
       const order = await api("/checkout", { method: "POST" });
+      if (order.demo) {
+        await api("/checkout/demo/complete", {
+          method: "POST",
+          body: { order_id: order.order_id },
+        });
+        setBag(await api("/bag"));
+        setPaymentError("");
+        go("orders");
+        notify("Demo order completed — no payment was collected.");
+        release();
+        return;
+      }
       await loadCheckout();
       const widget = new window.Razorpay({
         ...order,

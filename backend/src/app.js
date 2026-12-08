@@ -5,7 +5,7 @@ import { authRoutes } from "./auth.js";
 import { catalogRoutes } from "./catalog.js";
 import { bagRoutes } from "./bag.js";
 import { orderRoutes } from "./orders.js";
-import { paymentRoutes, razorpay } from "./payments.js";
+import { paymentMode, paymentRoutes, razorpay } from "./payments.js";
 
 export function createApp(db, settings, gateway = razorpay(settings)) {
   const app = express();
@@ -26,13 +26,7 @@ export function createApp(db, settings, gateway = razorpay(settings)) {
   app.get("/api/settings", (req, res) =>
     res.json({
       demoAccounts: settings.demo,
-      paymentMode:
-        settings.razorSecret &&
-        /^(rzp_test_|rzp_live_)[a-zA-Z0-9]+$/.test(settings.razorKey || "")
-          ? settings.razorKey.startsWith("rzp_live_")
-            ? "live"
-            : "test"
-          : "unavailable",
+      paymentMode: gateway.mode || paymentMode(settings),
     }),
   );
   authRoutes(app, db, settings);

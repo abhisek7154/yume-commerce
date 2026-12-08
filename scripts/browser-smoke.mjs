@@ -11,7 +11,11 @@ const root = fileURLToPath(new URL("../frontend/", import.meta.url));
 const screenshot = (name) =>
   fileURLToPath(new URL("../docs/" + name + ".png", import.meta.url));
 const capture = process.argv.includes("--screenshots");
-const settings = { localData: "memory://", demo: true };
+const settings = {
+  localData: "memory://",
+  demo: true,
+  demoPayments: true,
+};
 const db = await openDatabase(settings);
 await seed(db, settings);
 const api = createApp(db, settings).listen(0, "127.0.0.1");
@@ -124,11 +128,14 @@ try {
   await page.getByRole("button", { name: "Shopping bag, 2 items" }).waitFor();
   await page.reload();
   await page.getByRole("button", { name: "Shopping bag, 2 items" }).waitFor();
-  await page.getByRole("button", { name: "Checkout", exact: true }).click();
   await page
-    .getByRole("alert")
-    .getByText(/valid Razorpay credentials/)
+    .getByRole("button", { name: "Complete demo order", exact: true })
+    .click();
+  await page
+    .locator(".toast")
+    .getByText(/no payment was collected/i)
     .waitFor();
+  await page.getByRole("button", { name: "Shopping bag, 0 items" }).waitFor();
   await page.getByRole("button", { name: "Your account", exact: true }).click();
   await page.getByRole("button", { name: "Sign out", exact: true }).click();
   await page
@@ -160,7 +167,7 @@ try {
   await page.getByText("buyer@yume.example").waitFor();
   assert.deepEqual(errors, []);
   console.log(
-    "Desktop, mobile, logo motion, reduced motion, filters, buyer bag and wishlist, checkout configuration, and admin studio passed.",
+    "Desktop, mobile, logo motion, reduced motion, filters, buyer bag and wishlist, no-charge demo checkout, and admin studio passed.",
   );
 } finally {
   await browser?.close();

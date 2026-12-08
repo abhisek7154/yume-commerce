@@ -3,10 +3,20 @@ import { guard } from "./auth.js";
 import { one } from "./db.js";
 import { requireValue } from "./http.js";
 
+export function paymentMode(settings) {
+  if (settings.demoPayments) return "demo";
+  if (
+    !settings.razorSecret ||
+    !/^(rzp_test_|rzp_live_)[a-zA-Z0-9]+$/.test(settings.razorKey || "")
+  )
+    return "unavailable";
+  return settings.razorKey.startsWith("rzp_live_") ? "live" : "test";
+}
+
 export function razorpay(settings) {
+  const mode = paymentMode(settings);
   const configured =
-    /^(rzp_test_|rzp_live_)[a-zA-Z0-9]+$/.test(settings.razorKey || "") &&
-    settings.razorSecret;
+    mode === "test" || mode === "live";
   async function request(path, body) {
     requireValue(
       configured,
@@ -40,10 +50,61 @@ export function razorpay(settings) {
   return {
     key: settings.razorKey,
     secret: settings.razorSecret,
+    mode,
     create: (amount, receipt) =>
       request("orders", { amount, currency: "INR", receipt }),
     payment: (id) => request("payments/" + encodeURIComponent(id)),
   };
+}
+async function completeAttempt(tx, attempt, user, payment) {
+  const previous = await one(
+    tx,
+    "SELECT id,payment_id FROM orders WHERE attempt_id=$1",
+    [attempt.id],
+  );
+  if (previous) {
+    requireValue(
+      previous.payment_id === payment,
+      409,
+      "This checkout is already completed.",
+    );
+    return previous.id;
+  }
+  const id = randomUUID();
+  await tx.query(
+    "INSERT INTO orders(id,user_id,attempt_id,payment_id,amount) VALUES($1,$2,$3,$4,$5)",
+    [id, user, attempt.id, payment, attempt.amount],
+  );
+  for (const item of attempt.items) {
+    await tx.query(
+      "INSERT INTO order_items(order_id,product_id,owner_id,name,image,price,quantity) VALUES($1,$2,$3,$4,$5,$6,$7)",
+      [
+        id,
+        item.id,
+        item.owner_id,
+        item.name,
+        item.image,
+        item.price,
+        item.quantity,
+      ],
+    );
+    const current = await one(
+      tx,
+      "SELECT quantity FROM cart WHERE user_id=$1 AND product_id=$2 FOR UPDATE",
+      [user, item.id],
+    );
+    if (current && current.quantity > item.quantity)
+      await tx.query(
+        "UPDATE cart SET quantity=quantity-$3 WHERE user_id=$1 AND product_id=$2",
+        [user, item.id, item.quantity],
+      );
+    else
+      await tx.query("DELETE FROM cart WHERE user_id=$1 AND product_id=$2", [
+        user,
+        item.id,
+      ]);
+  }
+  return id;
 }
 export function paymentRoutes(app, db, gateway) {
   app.post("/api/checkout", guard(), async (req, res) => {
@@ -66,12 +127,19 @@ export function paymentRoutes(app, db, gateway) {
       const snapshot = JSON.stringify(items);
       const existing = await one(
         tx,
-        "SELECT a.* FROM checkout_attempts a LEFT JOIN orders o ON o.attempt_id=a.id WHERE a.user_id=$1 AND a.items=$2::jsonb AND o.id IS NULL AND a.created_at>now()-interval '15 minutes' ORDER BY a.created_at DESC LIMIT 1",
-        [user, snapshot],
+        "SELECT a.* FROM checkout_attempts a LEFT JOIN orders o ON o.attempt_id=a.id WHERE a.user_id=$1 AND a.items=$2::jsonb AND o.id IS NULL AND (left(a.provider_order,11)='demo_order_')=$3 AND a.created_at>now()-interval '15 minutes' ORDER BY a.created_at DESC LIMIT 1",
+        [user, snapshot, gateway.mode === "demo"],
       );
       if (existing) return existing;
       const id = randomUUID();
-      const order = await gateway.create(amount, id);
+      const order =
+        gateway.mode === "demo"
+          ? {
+              id: "demo_order_" + id.replaceAll("-", ""),
+              amount,
+              currency: "INR",
+            }
+          : await gateway.create(amount, id);
       requireValue(
         order.id && order.amount === amount && order.currency === "INR",
         502,
@@ -88,7 +156,35 @@ export function paymentRoutes(app, db, gateway) {
       key: gateway.key,
       amount: attempt.amount,
       currency: "INR",
+      demo: gateway.mode === "demo",
     });
+  });
+  app.post("/api/checkout/demo/complete", guard(), async (req, res) => {
+    requireValue(
+      gateway.mode === "demo",
+      503,
+      "Simulated checkout is not enabled.",
+    );
+    const order = req.body.order_id;
+    requireValue(
+      typeof order === "string" && /^demo_order_[a-f0-9]{32}$/.test(order),
+      400,
+      "Invalid demo checkout.",
+    );
+    const result = await db.transaction(async (tx) => {
+      await tx.query("SELECT id FROM users WHERE id=$1 FOR UPDATE", [
+        req.user.id,
+      ]);
+      const attempt = await one(
+        tx,
+        "SELECT * FROM checkout_attempts WHERE provider_order=$1 AND user_id=$2 FOR UPDATE",
+        [order, req.user.id],
+      );
+      requireValue(attempt, 404, "Checkout not found.");
+      const payment = "demo_pay_" + attempt.id.replaceAll("-", "");
+      return completeAttempt(tx, attempt, req.user.id, payment);
+    });
+    res.json({ id: result, demo: true });
   });
   app.post("/api/checkout/verify", guard(), async (req, res) => {
     const {
@@ -148,41 +244,7 @@ export function paymentRoutes(app, db, gateway) {
         409,
         "Payment capture has not been confirmed. You can retry verification from your bag.",
       );
-      const id = randomUUID();
-      await tx.query(
-        "INSERT INTO orders(id,user_id,attempt_id,payment_id,amount) VALUES($1,$2,$3,$4,$5)",
-        [id, req.user.id, attempt.id, payment, attempt.amount],
-      );
-      for (const item of attempt.items) {
-        await tx.query(
-          "INSERT INTO order_items(order_id,product_id,owner_id,name,image,price,quantity) VALUES($1,$2,$3,$4,$5,$6,$7)",
-          [
-            id,
-            item.id,
-            item.owner_id,
-            item.name,
-            item.image,
-            item.price,
-            item.quantity,
-          ],
-        );
-        const current = await one(
-          tx,
-          "SELECT quantity FROM cart WHERE user_id=$1 AND product_id=$2 FOR UPDATE",
-          [req.user.id, item.id],
-        );
-        if (current && current.quantity > item.quantity)
-          await tx.query(
-            "UPDATE cart SET quantity=quantity-$3 WHERE user_id=$1 AND product_id=$2",
-            [req.user.id, item.id, item.quantity],
-          );
-        else
-          await tx.query(
-            "DELETE FROM cart WHERE user_id=$1 AND product_id=$2",
-            [req.user.id, item.id],
-          );
-      }
-      return id;
+      return completeAttempt(tx, attempt, req.user.id, payment);
     });
     res.json({ id: result });
   });
