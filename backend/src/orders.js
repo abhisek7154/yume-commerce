@@ -4,7 +4,8 @@ import { requireValue } from "./http.js";
 
 export function orderRoutes(app, db) {
   app.get("/api/orders", guard(), async (req, res) => {
-    const { role, id } = req.user;
+    const { id } = req.user;
+    const role = req.query.view === "mine" ? "user" : req.user.role;
     const where =
       role === "admin"
         ? "TRUE"

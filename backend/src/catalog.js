@@ -42,7 +42,7 @@ export function catalogRoutes(app, db, settings) {
           "Enter a valid price in rupees.",
         );
         filters.push(
-          "price " + op + " " + param(Math.round(Number(value) * 100)),
+          "price::bigint " + op + " " + param(Math.round(Number(value) * 100)),
         );
       }
     }
