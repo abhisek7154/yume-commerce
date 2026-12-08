@@ -14,7 +14,7 @@ Yume is a Japanese-inspired design shop with separate buyer, seller and administ
 | [GitHub repository](https://github.com/abhisek7154/yume-commerce) | Application, source assets, tests and milestone history |
 | [Feature pull request](https://github.com/abhisek7154/yume-commerce/pull/1) | Implementation and review history |
 | Vercel frontend | [Live storefront](https://frontend-five-lemon-70.vercel.app/) connected to the Render API. |
-| Render API | [Live API health](https://yume-commerce-api.onrender.com/api/health). The public demo uses an explicitly simulated, no-charge checkout; Razorpay payments are not configured. |
+| Render API | [Live API health](https://yume-commerce-api.onrender.com/api/health). Razorpay checkout is unavailable until test credentials are configured. The optional no-charge simulation is currently disabled. |
 | [Implementation report](docs/implementation-report.md) | Feature details, verification, challenges and limitations |
 
 ## Run locally

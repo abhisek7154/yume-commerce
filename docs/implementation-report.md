@@ -27,7 +27,7 @@ A product can be removed after purchase. Soft deletion removes it from shopping 
 
 ## Scope and remaining work
 
-- Cloudinary uploads and Razorpay test/live payments require the merchant's provider settings. The public deployment uses simulated checkout until verified Razorpay credentials are configured; simulated orders do not collect money.
+- Cloudinary uploads and Razorpay test/live payments require the merchant's provider settings. The current public deployment has no Razorpay keys and checkout is unavailable. The optional simulated mode must be explicitly enabled and does not collect money.
 - A received payment callback can be retried in the same browser tab. Recovery after a lost browser callback would require a webhook or a reconciliation job.
 - The shop uses INR with delivery included. It does not model stock, refunds, shipping addresses or carrier integration.
 - The Render configuration disables demo accounts and provisions one private administrator from server-side environment variables. Existing demo users are disabled on private startup.
