@@ -50,7 +50,9 @@ function App() {
     [choice, setChoice] = useState(1),
     [toast, setToast] = useState(""),
     [working, setWorking] = useState(false),
-    [paymentError, setPaymentError] = useState("");
+    [paymentError, setPaymentError] = useState(""),
+    [demoPayment, setDemoPayment] = useState(null),
+    [demoMethod, setDemoMethod] = useState("upi");
   const [revision, setRevision] = useState(0);
   const pending = useRef(null),
     lock = useRef(false),
@@ -281,14 +283,8 @@ function App() {
       }
       const order = await api("/checkout", { method: "POST" });
       if (order.demo) {
-        await api("/checkout/demo/complete", {
-          method: "POST",
-          body: { order_id: order.order_id },
-        });
-        setBag(await api("/bag"));
-        setPaymentError("");
-        go("orders");
-        notify("Demo order completed — no payment was collected.");
+        setDemoPayment({ orderId: order.order_id, amount: order.amount });
+        setDemoMethod("upi");
         release();
         return;
       }
@@ -327,6 +323,27 @@ function App() {
     } catch (e) {
       setPaymentError(e.message);
       release();
+    }
+  }
+  async function completeDemoPayment() {
+    if (!demoPayment || lock.current) return;
+    lock.current = true;
+    setWorking(true);
+    setPaymentError("");
+    try {
+      await api("/checkout/demo/complete", {
+        method: "POST",
+        body: { order_id: demoPayment.orderId },
+      });
+      setDemoPayment(null);
+      setBag(await api("/bag"));
+      go("orders");
+      notify("Demo payment completed — no money was collected.");
+    } catch (e) {
+      setPaymentError(e.message);
+    } finally {
+      lock.current = false;
+      setWorking(false);
     }
   }
   function profile() {
@@ -675,6 +692,73 @@ function App() {
                 {saved(piece) ? "Remove from wishlist" : "Save to wishlist"}
               </button>
             </div>
+          </div>
+        </Modal>
+      )}
+      {demoPayment && (
+        <Modal
+          title="Demo payment"
+          close={() => {
+            if (!working) {
+              setDemoPayment(null);
+              setPaymentError("");
+            }
+          }}
+        >
+          <p className="demo-payment-note">
+            Simulation only. No payment provider is connected, no payment
+            details are collected, and no money will be charged.
+          </p>
+          <div className="demo-payment-total">
+            <span>Demo order total</span>
+            <strong>{money(demoPayment.amount)}</strong>
+          </div>
+          <fieldset className="demo-payment-methods">
+            <legend>Choose a simulated payment method</legend>
+            {[
+              ["upi", "UPI"],
+              ["card", "Credit or debit card"],
+              ["netbanking", "Net banking"],
+            ].map(([value, label]) => (
+              <label key={value}>
+                <input
+                  type="radio"
+                  name="demo-payment-method"
+                  value={value}
+                  checked={demoMethod === value}
+                  onChange={() => setDemoMethod(value)}
+                  disabled={working}
+                />
+                <span>{label}</span>
+                <small>Demo only</small>
+              </label>
+            ))}
+          </fieldset>
+          {paymentError && (
+            <p role="alert" className="error">
+              {paymentError}
+            </p>
+          )}
+          <div className="account-actions">
+            <button
+              className="secondary"
+              disabled={working}
+              onClick={() => {
+                setDemoPayment(null);
+                setPaymentError("");
+              }}
+            >
+              Cancel
+            </button>
+            <button
+              className="primary"
+              disabled={working}
+              onClick={completeDemoPayment}
+            >
+              {working
+                ? "Completing demo…"
+                : `Pay ${money(demoPayment.amount)} (demo)`}
+            </button>
           </div>
         </Modal>
       )}

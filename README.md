@@ -53,7 +53,7 @@ The local database runs through PGlite. On Render the API uses managed PostgreSQ
 | Catalog | The API combines keyword, category, minimum and maximum price, and sort order. The responsive grid opens product details and supports wishlist and bag actions. |
 | Inventory | Sellers manage their own products. Admins manage the entire catalog. New images upload directly from the browser to Cloudinary. The API checks the upload receipt and stores the URL. |
 | Wishlist and bag | Both persist per account. Buyers can adjust quantities, remove pieces and see their bag count across pages. |
-| Checkout | The API prices orders server-side and records them transactionally. The public deployment uses an explicitly enabled simulated mode that creates clearly labelled no-charge demo orders without contacting a provider. Stripe test and Razorpay test/live integrations are available when configured. |
+| Checkout | The API prices orders server-side and records them transactionally. The public deployment uses an explicitly enabled simulated checkout with UPI/card/net-banking choices; it creates clearly labelled no-charge demo orders without contacting a provider or collecting payment details. Stripe test and Razorpay test/live integrations are available when configured. |
 | Dashboards | Buyers see their purchases. Sellers see the lines they supplied. Admins view sales totals, manage accounts and update order fulfillment. |
 | Hosting and verification | Vercel builds the frontend workspace. Render service and database definitions are in the root Blueprint. See the deployment table for live status. |
 

@@ -210,7 +210,7 @@ export function Bag({
             : retry
               ? "Retry payment verification"
               : paymentMode === "demo"
-                ? "Complete demo order"
+                ? "Continue to demo payment"
                 : paymentMode === "unavailable"
                   ? "Checkout unavailable"
                   : paymentMode === "stripe-test"

@@ -170,14 +170,20 @@ try {
   await page.getByRole("button", { name: "Shopping bag, 2 items" }).click();
   await page.reload();
   await page
-    .getByRole("button", { name: "Complete demo order", exact: true })
+    .getByRole("button", { name: "Continue to demo payment", exact: true })
     .waitFor();
   await page
-    .getByRole("button", { name: "Complete demo order", exact: true })
+    .getByRole("button", { name: "Continue to demo payment", exact: true })
     .click();
+  await page.getByRole("dialog", { name: "Demo payment" }).waitFor();
+  await page
+    .getByText(/no payment provider is connected.*no money will be charged/i)
+    .waitFor();
+  await page.getByLabel("Credit or debit card").check();
+  await page.getByRole("button", { name: /Pay .* \(demo\)/ }).click();
   await page
     .locator(".toast")
-    .getByText(/no payment was collected/i)
+    .getByText(/no money was collected/i)
     .waitFor();
   await page.getByRole("button", { name: "Shopping bag, 0 items" }).waitFor();
   await page.getByRole("button", { name: "Your account", exact: true }).click();
@@ -211,7 +217,7 @@ try {
   await page.getByText("buyer@yume.example").waitFor();
   assert.deepEqual(errors, []);
   console.log(
-    "Desktop, mobile, logo motion, reduced motion, filters, buyer bag and wishlist, Stripe test return flow, no-charge demo checkout, and admin studio passed.",
+    "Desktop, mobile, logo motion, reduced motion, filters, buyer bag and wishlist, Stripe test return flow, simulated payment-method checkout, and admin studio passed.",
   );
 } finally {
   await browser?.close();

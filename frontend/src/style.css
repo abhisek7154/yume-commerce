@@ -689,6 +689,51 @@ footer {
 .modal p {
   line-height: 1.55;
 }
+.demo-payment-note {
+  padding: 12px;
+  border: 1px solid #ded6e4;
+  border-radius: 4px;
+  background: #ede8f1;
+  font-size: 0.9rem;
+}
+.demo-payment-total {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+.demo-payment-total strong {
+  font-size: 1.2rem;
+}
+.demo-payment-methods {
+  display: grid;
+  gap: 8px;
+  margin: 18px 0;
+  padding: 0;
+  border: 0;
+}
+.demo-payment-methods legend {
+  margin-bottom: 10px;
+  font-weight: 600;
+}
+.demo-payment-methods label {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 12px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: #fffefb;
+  cursor: pointer;
+}
+.demo-payment-methods input {
+  accent-color: var(--plum);
+}
+.demo-payment-methods small {
+  color: var(--muted);
+}
 .form {
   display: grid;
   gap: 14px;
