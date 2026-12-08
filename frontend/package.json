@@ -1,5 +1,5 @@
 {
-  "name": "@stillform/web",
+  "name": "@yume/web",
   "private": true,
   "type": "module",
   "scripts": {

@@ -1,0 +1,440 @@
+import React, { useEffect, useState } from "react";
+import {
+  Boxes,
+  ClipboardList,
+  Plus,
+  Pencil,
+  Trash2,
+  UsersRound,
+} from "lucide-react";
+import { api, money, uploadImage } from "./api.js";
+import { categories } from "./Catalog.jsx";
+import { Empty, IconButton, Modal } from "./ui.jsx";
+
+const roleNames = { admin: "Admin", sales: "Sales person", user: "Buyer" };
+export function Orders({ rows, admin, update }) {
+  if (!rows.length)
+    return (
+      <Empty
+        icon={ClipboardList}
+        title="No orders yet"
+        detail="Orders will appear here after a verified checkout."
+      />
+    );
+  return (
+    <div className="orders">
+      {rows.map((o) => (
+        <article className="order" key={o.id}>
+          <div className="order-head">
+            <div>
+              <small>Order #{o.id.slice(0, 8).toUpperCase()}</small>
+              <h3>
+                {new Date(o.created_at).toLocaleDateString("en-IN", {
+                  dateStyle: "long",
+                })}
+              </h3>
+            </div>
+            {admin ? (
+              <select
+                aria-label={"Order status " + o.id}
+                value={o.status}
+                onChange={(e) => update(o, e.target.value)}
+              >
+                {["Processing", "Shipped", "Delivered"].map((s) => (
+                  <option key={s}>{s}</option>
+                ))}
+              </select>
+            ) : (
+              <span className="status">{o.status}</span>
+            )}
+          </div>
+          {o.items.map((p, i) => (
+            <div className="order-item" key={i}>
+              <img src={p.image} alt="" />
+              <span>
+                {p.name}
+                <small>Quantity {p.quantity}</small>
+              </span>
+              <b>{money(p.price * p.quantity)}</b>
+            </div>
+          ))}
+          <div className="order-total">
+            <span>Order total</span>
+            <b>{money(o.total)}</b>
+          </div>
+        </article>
+      ))}
+    </div>
+  );
+}
+function ProductForm({ piece, close, done }) {
+  const [file, setFile] = useState(null),
+    [busy, setBusy] = useState(false),
+    [error, setError] = useState("");
+  async function submit(e) {
+    e.preventDefault();
+    const data = Object.fromEntries(new FormData(e.currentTarget));
+    setBusy(true);
+    setError("");
+    try {
+      const imageFields = file
+        ? await uploadImage(file)
+        : { image: piece.image };
+      await api(piece.id ? "/products/" + piece.id : "/products", {
+        method: piece.id ? "PUT" : "POST",
+        body: {
+          name: data.name,
+          category: data.category,
+          material: data.material,
+          description: data.description,
+          price: Math.round(Number(data.price) * 100),
+          ...imageFields,
+        },
+      });
+      done();
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Modal
+      title={piece.id ? "Edit product" : "Add product"}
+      close={() => {
+        if (!busy) close();
+      }}
+    >
+      <form className="form" onSubmit={submit}>
+        <label>
+          Product name
+          <input
+            name="name"
+            required
+            maxLength={100}
+            defaultValue={piece.name}
+          />
+        </label>
+        <div className="two-col">
+          <label>
+            Category
+            <select name="category" defaultValue={piece.category}>
+              {categories.map((c) => (
+                <option key={c}>{c}</option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Price (₹)
+            <input
+              name="price"
+              type="number"
+              min="1"
+              max="1000000"
+              step=".01"
+              required
+              defaultValue={piece.price / 100 || ""}
+            />
+          </label>
+        </div>
+        <label>
+          Material
+          <input
+            name="material"
+            maxLength={100}
+            required
+            defaultValue={piece.material}
+          />
+        </label>
+        <label>
+          Description
+          <textarea
+            name="description"
+            rows={3}
+            maxLength={1800}
+            required
+            defaultValue={piece.description}
+          />
+        </label>
+        <label>
+          {piece.id ? "Replace image (optional)" : "Product image"}
+          <input
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            required={!piece.image}
+            onChange={(e) => setFile(e.target.files[0])}
+          />
+          <small>JPG, PNG or WebP up to 5 MB</small>
+        </label>
+        {error && (
+          <p role="alert" className="error">
+            {error}
+          </p>
+        )}
+        <button className="primary" disabled={busy}>
+          {busy ? "Saving…" : "Save product"}
+        </button>
+      </form>
+    </Modal>
+  );
+}
+export function Studio({
+  user,
+  initialTab = "products",
+  notify,
+  onCatalogChange,
+}) {
+  const admin = user.role === "admin",
+    manager = user.role !== "user";
+  const [tab, setTab] = useState(manager ? initialTab : "orders"),
+    [rows, setRows] = useState(null),
+    [stats, setStats] = useState(null),
+    [error, setError] = useState("");
+  const [editing, setEditing] = useState(null),
+    [removing, setRemoving] = useState(null),
+    [revision, setRevision] = useState(0),
+    [busy, setBusy] = useState(false);
+  const reload = () => setRevision((v) => v + 1);
+  useEffect(() => {
+    let alive = true;
+    setRows(null);
+    setError("");
+    const path = {
+      products: "/manage/products",
+      orders: "/orders",
+      users: "/admin/users",
+    }[tab];
+    Promise.all([api(path), admin ? api("/admin/stats") : null])
+      .then(([items, numbers]) => {
+        if (alive) {
+          setRows(items);
+          setStats(numbers);
+        }
+      })
+      .catch((e) => {
+        if (alive) setError(e.message);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [tab, revision, admin]);
+  async function mutate(path, options, text) {
+    setBusy(true);
+    try {
+      await api(path, options);
+      notify(text);
+      reload();
+      return true;
+    } catch (e) {
+      setError(e.message);
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <>
+      <div className="page-intro">
+        <div className="eyebrow">
+          <span className="rule" />
+          {admin
+            ? "ADMINISTRATION"
+            : manager
+              ? "SELLER WORKSPACE"
+              : "YOUR ACCOUNT"}
+        </div>
+        <h1>{manager ? "Studio dashboard" : "Order history"}</h1>
+      </div>
+      {stats && (
+        <div className="stats">
+          {[
+            ["Total sales", money(stats.sales)],
+            ["Orders", stats.orders],
+            ["Active products", stats.products],
+            ["Active accounts", stats.accounts],
+          ].map(([k, v]) => (
+            <div key={k}>
+              <small>{k}</small>
+              <strong>{v}</strong>
+            </div>
+          ))}
+        </div>
+      )}
+      {manager && (
+        <div className="studio-tools">
+          <div className="tabs">
+            {[
+              ["products", "Products", Boxes],
+              ["orders", "Orders", ClipboardList],
+              ...(admin ? [["users", "Accounts", UsersRound]] : []),
+            ].map(([key, label, Icon]) => (
+              <button
+                className={tab === key ? "active" : ""}
+                key={key}
+                onClick={() => setTab(key)}
+              >
+                <Icon size={16} />
+                {label}
+              </button>
+            ))}
+          </div>
+          {tab === "products" && (
+            <button className="primary small" onClick={() => setEditing({})}>
+              <Plus size={16} /> Add product
+            </button>
+          )}
+        </div>
+      )}
+      {error && (
+        <div className="error" role="alert">
+          {error}{" "}
+          <button className="text-btn" onClick={reload}>
+            Try again
+          </button>
+        </div>
+      )}
+      {rows === null ? (
+        !error && <p className="loading">Loading…</p>
+      ) : tab === "orders" ? (
+        <Orders
+          rows={rows}
+          admin={admin}
+          update={(o, status) =>
+            mutate(
+              "/orders/" + o.id,
+              { method: "PATCH", body: { status } },
+              "Order updated",
+            )
+          }
+        />
+      ) : tab === "products" ? (
+        rows.length ? (
+          <div className="inventory">
+            {rows.map((p) => (
+              <div className="inventory-row" key={p.id}>
+                <img src={p.image} alt="" />
+                <div>
+                  <small>{p.category}</small>
+                  <h3>{p.name}</h3>
+                  <span>{p.material}</span>
+                </div>
+                <b>{money(p.price)}</b>
+                <div className="row-actions">
+                  <IconButton
+                    label={"Edit " + p.name}
+                    onClick={() => setEditing(p)}
+                  >
+                    <Pencil size={16} />
+                  </IconButton>
+                  <IconButton
+                    label={"Delete " + p.name}
+                    onClick={() => setRemoving(p)}
+                  >
+                    <Trash2 size={16} />
+                  </IconButton>
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <Empty
+            icon={Boxes}
+            title="No products yet"
+            detail="Add your first piece to the collection."
+          />
+        )
+      ) : (
+        <div className="user-list">
+          {rows.map((u) => (
+            <div className="user-row" key={u.id}>
+              <div>
+                <strong>{u.name}</strong>
+                <small>{u.email}</small>
+              </div>
+              <select
+                aria-label={"Role for " + u.name}
+                disabled={u.id === user.id || busy}
+                value={u.role}
+                onChange={(e) =>
+                  mutate(
+                    "/admin/users/" + u.id,
+                    {
+                      method: "PATCH",
+                      body: { role: e.target.value, enabled: u.enabled },
+                    },
+                    "Role updated",
+                  )
+                }
+              >
+                {Object.entries(roleNames).map(([r, l]) => (
+                  <option key={r} value={r}>
+                    {l}
+                  </option>
+                ))}
+              </select>
+              <button
+                className="secondary small"
+                disabled={u.id === user.id || busy}
+                onClick={() =>
+                  mutate(
+                    "/admin/users/" + u.id,
+                    {
+                      method: "PATCH",
+                      body: { role: u.role, enabled: !u.enabled },
+                    },
+                    "Account updated",
+                  )
+                }
+              >
+                {u.enabled ? "Disable" : "Enable"}
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+      {editing && (
+        <ProductForm
+          piece={editing}
+          close={() => setEditing(null)}
+          done={() => {
+            setEditing(null);
+            reload();
+            onCatalogChange();
+            notify("Product saved");
+          }}
+        />
+      )}
+      {removing && (
+        <Modal title="Remove product?" close={() => setRemoving(null)}>
+          <p>
+            {removing.name} will be removed from the collection. Past orders
+            retain their details.
+          </p>
+          <div className="actions">
+            <button className="secondary" onClick={() => setRemoving(null)}>
+              Keep product
+            </button>
+            <button
+              className="primary"
+              disabled={busy}
+              onClick={async () => {
+                if (
+                  await mutate(
+                    "/products/" + removing.id,
+                    { method: "DELETE" },
+                    "Product removed",
+                  )
+                ) {
+                  setRemoving(null);
+                  onCatalogChange();
+                }
+              }}
+            >
+              Remove product
+            </button>
+          </div>
+        </Modal>
+      )}
+    </>
+  );
+}
