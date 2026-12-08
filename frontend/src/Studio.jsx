@@ -77,7 +77,9 @@ function ProductForm({ piece, close, done }) {
     setBusy(true);
     setError("");
     try {
-      const image = file ? await uploadImage(file) : piece.image;
+      const imageFields = file
+        ? await uploadImage(file)
+        : { image: piece.image };
       await api(piece.id ? "/products/" + piece.id : "/products", {
         method: piece.id ? "PUT" : "POST",
         body: {
@@ -86,7 +88,7 @@ function ProductForm({ piece, close, done }) {
           material: data.material,
           description: data.description,
           price: Math.round(Number(data.price) * 100),
-          image,
+          ...imageFields,
         },
       });
       done();

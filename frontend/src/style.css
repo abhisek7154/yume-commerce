@@ -1181,12 +1181,6 @@ footer {
     margin: 9px 0 6px;
     line-height: 1;
   }
-  .hero h1 br {
-    display: none;
-  }
-  .hero h1 em:before {
-    content: " ";
-  }
   .hero-copy p {
     max-width: 300px;
   }
@@ -1200,6 +1194,7 @@ footer {
   }
   .section-title {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 12px;
   }
   .search {

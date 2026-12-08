@@ -20,7 +20,7 @@ export async function api(path, options = {}) {
   const payload = await response
     .json()
     .catch(() => ({ error: "The shop service is unavailable." }));
-  if (!response.ok) {
+  if (!response.ok || payload.error) {
     const error = new Error(payload.error || "Request failed.");
     error.status = response.status;
     throw error;
@@ -41,7 +41,14 @@ export async function uploadImage(file) {
   const data = await result.json();
   if (!result.ok)
     throw new Error(data.error?.message || "Image upload failed.");
-  return data.secure_url;
+  return {
+    image: data.secure_url,
+    upload: {
+      public_id: data.public_id,
+      version: data.version,
+      signature: data.signature,
+    },
+  };
 }
 let checkoutScript;
 export function loadCheckout() {

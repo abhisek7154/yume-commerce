@@ -341,7 +341,11 @@ function App() {
             <span>{count}</span>
           </button>
           <span className="divider" />
-          <button className="account-btn" onClick={profile}>
+          <button
+            className="account-btn"
+            aria-label={user ? "Your account" : "Sign in"}
+            onClick={profile}
+          >
             <UserRound size={18} />
             <span>{user ? user.name.split(" ")[0] : "Sign in"}</span>
           </button>

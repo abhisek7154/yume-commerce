@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import { one } from "./db.js";
 import { guard } from "./auth.js";
 import { categories } from "./seed.js";
@@ -125,12 +125,33 @@ export function catalogRoutes(app, db, settings) {
         url = new URL(image);
       } catch {}
       const prefix = "/" + settings.cloud + "/image/upload/";
+      const receipt = body.upload;
+      requireValue(
+        settings.cloudSecret &&
+          receipt &&
+          typeof receipt.public_id === "string" &&
+          receipt.public_id.startsWith("yume/" + actor + "/") &&
+          Number.isSafeInteger(receipt.version) &&
+          /^[a-f0-9]{40}$/.test(receipt.signature),
+        400,
+        "Choose an image uploaded through the product form.",
+      );
+      const proof = createHash("sha1")
+        .update(
+          "public_id=" +
+            receipt.public_id +
+            "&version=" +
+            receipt.version +
+            settings.cloudSecret,
+        )
+        .digest();
+      const pathWithoutExtension = url?.pathname.replace(/\.[a-z]+$/i, "");
       requireValue(
         settings.cloud &&
           url?.origin === "https://res.cloudinary.com" &&
-          url.pathname.startsWith(prefix) &&
-          url.pathname.slice(prefix.length).match(/^v\d+\/yume\//) &&
-          url.pathname.includes("/yume/" + actor + "/") &&
+          timingSafeEqual(proof, Buffer.from(receipt.signature, "hex")) &&
+          pathWithoutExtension ===
+            prefix + "v" + receipt.version + "/" + receipt.public_id &&
           /\.(jpg|jpeg|png|webp)$/i.test(url.pathname),
         400,
         "Upload an image to this shop’s Cloudinary account.",
