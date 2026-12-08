@@ -24,9 +24,18 @@ export function createApp(db, settings, gateway = razorpay(settings)) {
     res.json({ status: "ok" });
   });
   app.get("/api/settings", (req, res) =>
-    res.json({ demoAccounts: settings.demo }),
+    res.json({
+      demoAccounts: settings.demo,
+      paymentMode:
+        settings.razorSecret &&
+        /^(rzp_test_|rzp_live_)[a-zA-Z0-9]+$/.test(settings.razorKey || "")
+          ? settings.razorKey.startsWith("rzp_live_")
+            ? "live"
+            : "test"
+          : "unavailable",
+    }),
   );
-  authRoutes(app, db);
+  authRoutes(app, db, settings);
   catalogRoutes(app, db, settings);
   bagRoutes(app, db);
   paymentRoutes(app, db, gateway);

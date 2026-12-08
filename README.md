@@ -26,19 +26,11 @@ npm ci
 npm run dev
 ```
 
-Open [the local storefront](http://localhost:5173). The API exposes [its health endpoint](http://localhost:4000/api/health). A first local start creates the catalog and demo accounts in `backend/data/`. The Vite development server proxies `/api` to port 4000.
+Open [the local storefront](http://localhost:5173). The API exposes [its health endpoint](http://localhost:4000/api/health). A first local start creates the catalog and local demo accounts in `backend/data/`. The Vite development server proxies `/api` to port 4000.
 
-Local browsing, login and studio management work without provider keys. To enable uploads or checkout, copy `.env.example` to `.env` at the repository root, fill in the matching provider settings and restart both processes. Use Razorpay **test** keys with automatic payment capture enabled.
+Local browsing, login and studio management work without provider keys. The sign-in dialog has local demo-account shortcuts while `DEMO_ACCOUNTS` is enabled. To enable uploads or checkout, copy `.env.example` to `.env` at the repository root, fill in the matching provider settings and restart both processes. Use Razorpay **test** keys for development with automatic payment capture enabled.
 
-## Test accounts
-
-The local demo and the dedicated assessment sandbox use the following accounts. The sign-in dialog can fill them for you.
-
-| Role | Email | Password |
-| --- | --- | --- |
-| Buyer | buyer@yume.example | YumeDemo24! |
-| Sales person | sales@yume.example | YumeDemo24! |
-| Admin | admin@yume.example | YumeDemo24! |
+For a private production install, set `DEMO_ACCOUNTS=false` and configure a private `ADMIN_EMAIL` and `ADMIN_PASSWORD`. The private admin page is available at `/admin`, has no storefront navigation link, and requires that admin account. Server-side role checks still protect every admin API. Existing public demo accounts are disabled and their sessions revoked when a production instance starts with private-admin settings.
 
 ## Stack and structure
 
@@ -57,11 +49,11 @@ The local database runs through PGlite. On Render the API uses managed PostgreSQ
 | Feature | How it works |
 | --- | --- |
 | Authentication | Registration creates a buyer account. Passwords are salted and hashed. Login issues a revocable two-day session. |
-| Authorization | API routes check the current role and product owner. An admin can change a user’s role or disable the account. |
+| Authorization | API routes check the current role and product owner. The private install has one configured admin; that account can manage users, products and fulfillment. |
 | Catalog | The API combines keyword, category, minimum and maximum price, and sort order. The responsive grid opens product details and supports wishlist and bag actions. |
 | Inventory | Sellers manage their own products. Admins manage the entire catalog. New images upload directly from the browser to Cloudinary. The API checks the upload receipt and stores the URL. |
 | Wishlist and bag | Both persist per account. Buyers can adjust quantities, remove pieces and see their bag count across pages. |
-| Checkout | The API creates a test order, verifies the callback signature, checks capture with Razorpay and records the purchase in a transaction. Repeat callbacks return the same receipt. |
+| Checkout | The API calculates the order, verifies the Razorpay callback signature and captured payment, and records the purchase transactionally. Test and live keys are supported. Repeat callbacks return the same receipt. |
 | Dashboards | Buyers see their purchases. Sellers see the lines they supplied. Admins view sales totals, manage accounts and update order fulfillment. |
 | Hosting and verification | Vercel builds the frontend workspace. Render service and database definitions are in the root Blueprint. See the deployment table for live status. |
 
@@ -74,20 +66,20 @@ The local database runs through PGlite. On Render the API uses managed PostgreSQ
 | `PORT`, `FRONTEND_ORIGIN` | API listen port and exact permitted frontend origin, without a trailing slash |
 | `DATABASE_URL` | PostgreSQL connection string, required in production |
 | `LOCAL_DATA_DIR` | Development PGlite directory, relative to the backend workspace |
-| `DEMO_ACCOUNTS` | Default on locally and off in production. The assessment Blueprint enables it. |
-| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Initial administrator for a fresh private database with demo accounts disabled. Minimum password length is 12. |
+| `DEMO_ACCOUNTS` | Default on locally and off in production. Keep it off for a private installation. |
+| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Private admin identity, required when demo accounts are off. Minimum password length is 12. Startup reconciles this identity and disables other administrators. |
 | `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | Cloudinary environment for signed uploads |
-| `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` | Test-mode payment keys. The API accepts key IDs beginning with `rzp_test_`. |
+| `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` | Keep these server-only. Use an `rzp_test_` key ID for testing or `rzp_live_` for real payments. Enable automatic capture in Razorpay. |
 | `VITE_API_BASE` | Set to the live Render HTTPS origin followed by `/api` in Vercel. Local development defaults to `/api`. |
 
-Demo accounts are created once when the database is initialized. Changing the flag later does not remove existing accounts.
+Demo accounts are created for local development only. If upgrading a database that already contains demo accounts, the first private startup disables those accounts and revokes their sessions. Store the private admin credentials and payment secrets in the hosting provider's secret environment settings, not in source control or `VITE_` variables.
 
 ## Deploy
 
-1. In Render, create a Blueprint from this repository and its root [render.yaml](render.yaml). It provisions a free web service and a PostgreSQL database in Singapore. Set `FRONTEND_ORIGIN` to your Vercel production origin and configure the provider credentials in Render.
+1. In Render, create a Blueprint from this repository and its root [render.yaml](render.yaml). It provisions a free web service and a PostgreSQL database in Singapore with demo accounts disabled. Set `ADMIN_EMAIL`, `ADMIN_PASSWORD`, and `FRONTEND_ORIGIN`, and configure Cloudinary and Razorpay credentials in Render's private environment settings. Use Razorpay test credentials first; replace them with live credentials only when ready to accept real payments.
 2. Check `/api/health` on the assigned Render URL. A healthy database returns `{"status":"ok"}`.
 3. In Vercel, import the repository with root directory `frontend`, preset Vite, build command `npm run build` and output directory `dist`. Set `VITE_API_BASE` to the Render URL including `/api`, then redeploy.
-4. For live acceptance, sign in as a seller and upload a product image. Use a buyer account to find that product, add it to the bag and complete a Razorpay test purchase. Confirm the order in buyer history, seller orders and admin totals.
+4. Sign in with the private admin account at `/admin`. Public buyers can register, while seller accounts can be granted by the admin. Verify checkout end-to-end using Razorpay test credentials before switching the server-side credentials to live mode.
 
 The free Render plan has service sleep and database lifetime limits. [Render free instance documentation](https://render.com/docs/free)
 

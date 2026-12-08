@@ -53,7 +53,12 @@ try {
   await page.waitForFunction(
     () =>
       getComputedStyle(document.querySelector(".brand-link .crest i"))
-        .translate === "-3px -3px",
+        .animationName === "petal-spin-join",
+  );
+  await page.waitForTimeout(1100);
+  assert.equal(
+    await petal.evaluate((el) => getComputedStyle(el).translate),
+    "0px",
   );
   await page.mouse.move(0, 0);
   await page.evaluate(() =>
@@ -122,7 +127,7 @@ try {
   await page.getByRole("button", { name: "Checkout", exact: true }).click();
   await page
     .getByRole("alert")
-    .getByText(/Razorpay test credentials/)
+    .getByText(/valid Razorpay credentials/)
     .waitFor();
   await page.getByRole("button", { name: "Your account", exact: true }).click();
   await page.getByRole("button", { name: "Sign out", exact: true }).click();
@@ -136,8 +141,16 @@ try {
     .getByRole("button", { name: "Sign in", exact: true })
     .last()
     .click();
-  await page.getByRole("button", { name: "Studio", exact: true }).click();
+  await page.getByRole("button", { name: "Your account", exact: true }).waitFor();
+  await page.goto(origin + "/admin");
   await page.locator(".inventory-row").first().waitFor();
+  assert.equal(
+    await page
+      .getByRole("navigation", { name: "Main navigation" })
+      .getByRole("button", { name: "Studio", exact: true })
+      .count(),
+    0,
+  );
   await page.locator(".toast").waitFor({ state: "hidden" });
   if (capture) await page.screenshot({ path: screenshot("studio") });
   await page.getByRole("button", { name: "Add product" }).click();

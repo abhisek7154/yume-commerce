@@ -4,6 +4,7 @@ import { createHash, createHmac, randomUUID } from "node:crypto";
 import { openDatabase, one } from "../src/db.js";
 import { seed } from "../src/seed.js";
 import { createApp } from "../src/app.js";
+import { razorpay } from "../src/payments.js";
 
 const settings = {
   demo: true,
@@ -297,4 +298,133 @@ test("Logout revokes the session", async () => {
     status: 204,
   });
   await request("/auth/me", { token: fresh.token, status: 401 });
+});
+
+test("Private startup disables demo access and reconciles exactly one administrator", async () => {
+  const privateDb = await openDatabase({
+    ...settings,
+    localData: "memory://",
+  });
+  const privateSettings = {
+    ...settings,
+    demo: false,
+    adminEmail: "owner@example.com",
+    adminPassword: "A private owner password 123!",
+  };
+  let privateServer;
+  try {
+    await seed(privateDb, settings);
+    const oldAdmin = await one(
+      privateDb,
+      "SELECT id FROM users WHERE email='admin@yume.example'",
+    );
+    await privateDb.query(
+      "INSERT INTO sessions VALUES ('legacy-demo-session',$1,now()+interval '1 day')",
+      [oldAdmin.id],
+    );
+    await seed(privateDb, privateSettings);
+    await seed(privateDb, privateSettings);
+
+    const accounts = (
+      await privateDb.query("SELECT email,role,enabled FROM users ORDER BY email")
+    ).rows;
+    assert.deepEqual(
+      accounts.filter((account) => account.role === "admin").map((a) => a.email),
+      ["owner@example.com"],
+    );
+    assert.equal(
+      accounts
+        .filter((account) => account.email.endsWith("@yume.example"))
+        .every((account) => !account.enabled),
+      true,
+    );
+    assert.equal(
+      await one(
+        privateDb,
+        "SELECT digest FROM sessions WHERE digest='legacy-demo-session'",
+      ),
+      undefined,
+    );
+    assert.equal(
+      (await privateDb.query("SELECT id FROM products")).rows.length,
+      6,
+    );
+    assert.equal(accounts.length, 4);
+
+    privateServer = createApp(privateDb, privateSettings, gateway).listen(
+      0,
+      "127.0.0.1",
+    );
+    await new Promise((resolve) => privateServer.once("listening", resolve));
+    const privateBase =
+      "http://127.0.0.1:" + privateServer.address().port + "/api";
+    const login = await fetch(privateBase + "/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        email: privateSettings.adminEmail,
+        password: privateSettings.adminPassword,
+      }),
+    });
+    assert.equal(login.status, 200);
+    const owner = await login.json();
+    assert.equal(owner.user.role, "admin");
+    const promote = await fetch(
+      privateBase + "/admin/users/" + oldAdmin.id,
+      {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer " + owner.token,
+        },
+        body: JSON.stringify({ role: "admin", enabled: true }),
+      },
+    );
+    assert.equal(promote.status, 400);
+  } finally {
+    if (privateServer)
+      await new Promise((resolve) => privateServer.close(resolve));
+    await privateDb.close();
+  }
+});
+
+test("Razorpay gateway accepts test and live key IDs but rejects unknown key types", async () => {
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (url, options) => {
+    calls.push({ url, options });
+    return {
+      ok: true,
+      json: async () => ({ id: "order_fixture", amount: 100, currency: "INR" }),
+    };
+  };
+  try {
+    for (const prefix of ["rzp_test_", "rzp_live_"]) {
+      const gateway = razorpay({
+        razorKey: prefix + "fixture",
+        razorSecret: "private-fixture-secret",
+      });
+      await gateway.create(100, "receipt");
+      assert.equal(
+        calls.at(-1).url,
+        "https://api.razorpay.com/v1/orders",
+      );
+      assert.equal(
+        calls.at(-1).options.headers.Authorization,
+        "Basic " +
+          Buffer.from(prefix + "fixture:private-fixture-secret").toString(
+            "base64",
+          ),
+      );
+    }
+    await assert.rejects(
+      razorpay({
+        razorKey: "unknown_fixture",
+        razorSecret: "private-fixture-secret",
+      }).create(100, "receipt"),
+      { status: 503 },
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });

@@ -25,17 +25,20 @@ import { isPreview } from "./preview.js";
 import { Brand, Modal, IconButton, Empty, ProductCard, Bag } from "./ui.jsx";
 
 const emptyBag = { cart: [], wishlist: [] };
-const route = () =>
-  ["shop", "wishlist", "bag", "studio", "orders"].includes(
+const route = () => {
+  if (location.pathname === "/admin") return "admin";
+  return ["shop", "wishlist", "bag", "studio", "orders"].includes(
     location.hash.slice(1),
   )
     ? location.hash.slice(1)
     : "shop";
+};
 function App() {
   const [page, setPage] = useState(route),
     [user, setUser] = useState(null),
     [ready, setReady] = useState(false),
-    [demo, setDemo] = useState(false);
+    [demo, setDemo] = useState(false),
+    [paymentMode, setPaymentMode] = useState("unavailable");
   const [bag, setBag] = useState(emptyBag),
     [auth, setAuth] = useState(false),
     [account, setAccount] = useState(false),
@@ -60,7 +63,10 @@ function App() {
   };
   useEffect(() => {
     api("/settings")
-      .then((s) => setDemo(s.demoAccounts))
+      .then((s) => {
+        setDemo(s.demoAccounts);
+        setPaymentMode(s.paymentMode);
+      })
       .catch(() => {});
     if (sessionStorage.getItem("yume.token"))
       Promise.all([api("/auth/me"), api("/bag")])
@@ -81,8 +87,10 @@ function App() {
       window.scrollTo(0, 0);
     };
     window.addEventListener("hashchange", changed);
+    window.addEventListener("popstate", changed);
     return () => {
       window.removeEventListener("hashchange", changed);
+      window.removeEventListener("popstate", changed);
       clearTimeout(timer.current);
     };
   }, []);
@@ -102,7 +110,10 @@ function App() {
     };
   }, [categoryMenu]);
   function go(next) {
-    location.hash = next;
+    if (next === "admin") history.pushState(null, "", "/admin");
+    else if (location.pathname === "/admin")
+      history.pushState(null, "", next === "shop" ? "/" : "/#" + next);
+    else location.hash = next;
     setPage(next);
     setMobile(false);
     setCategoryMenu(false);
@@ -252,7 +263,7 @@ function App() {
         },
       });
       widget.on("payment.failed", () =>
-        setPaymentError("Test payment failed. Your bag has been saved."),
+        setPaymentError("Payment failed. Your bag has been saved."),
       );
       widget.open();
     } catch (e) {
@@ -323,7 +334,7 @@ function App() {
               </div>
             )}
           </div>
-          {user && (
+          {user && user.role !== "admin" && (
             <button
               onClick={() => go(user.role === "user" ? "orders" : "studio")}
             >
@@ -374,7 +385,7 @@ function App() {
             </button>
           ))}
           <button onClick={profile}>Account</button>
-          {user && (
+          {user && user.role !== "admin" && (
             <button
               onClick={() => go(user.role === "user" ? "orders" : "studio")}
             >
@@ -429,6 +440,7 @@ function App() {
                       working={working}
                       shop={() => collection()}
                       retry={!!sessionStorage.getItem(pendingKey)}
+                      paymentMode={paymentMode}
                     />
                   </>
                 ) : bag.wishlist.length ? (
@@ -454,10 +466,38 @@ function App() {
               </>
             ) : !ready ? (
               <p>Loading…</p>
+            ) : page === "admin" ? (
+              user?.role === "admin" ? (
+                <Studio
+                  key={user.id + page}
+                  user={user}
+                  demo={demo}
+                  notify={notify}
+                  onCatalogChange={() => {
+                    setRevision((v) => v + 1);
+                    api("/bag")
+                      .then(setBag)
+                      .catch((e) => notify(e.message));
+                  }}
+                />
+              ) : (
+                <Empty
+                  icon={UserRound}
+                  title={user ? "Admin access required" : "Private admin area"}
+                  detail={
+                    user
+                      ? "This account does not have administrator access."
+                      : "Sign in with the private administrator account to continue."
+                  }
+                  action={user ? "Return to the shop" : "Sign in"}
+                  go={() => (user ? go("shop") : signIn(null))}
+                />
+              )
             ) : user ? (
               <Studio
                 key={user.id + page}
                 user={user}
+                demo={demo}
                 personal={page === "orders"}
                 notify={notify}
                 onCatalogChange={() => {
@@ -513,14 +553,16 @@ function App() {
             {user.email}
           </p>
           <div className="account-actions">
-            <button
-              className="primary"
-              onClick={() => go(user.role === "user" ? "orders" : "studio")}
-            >
-              {user.role === "user"
-                ? "View order history"
-                : "Open studio dashboard"}
-            </button>
+            {user.role !== "admin" && (
+              <button
+                className="primary"
+                onClick={() => go(user.role === "user" ? "orders" : "studio")}
+              >
+                {user.role === "user"
+                  ? "View order history"
+                  : "Open studio dashboard"}
+              </button>
+            )}
             {user.role !== "user" && (
               <button className="secondary" onClick={() => go("orders")}>
                 My purchases

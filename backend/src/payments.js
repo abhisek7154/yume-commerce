@@ -5,12 +5,13 @@ import { requireValue } from "./http.js";
 
 export function razorpay(settings) {
   const configured =
-    settings.razorKey?.startsWith("rzp_test_") && settings.razorSecret;
+    /^(rzp_test_|rzp_live_)[a-zA-Z0-9]+$/.test(settings.razorKey || "") &&
+    settings.razorSecret;
   async function request(path, body) {
     requireValue(
       configured,
       503,
-      "Checkout needs Razorpay test credentials. Your bag has been saved.",
+      "Checkout needs valid Razorpay credentials. Your bag has been saved.",
     );
     const authorization = Buffer.from(
       settings.razorKey + ":" + settings.razorSecret,

@@ -1341,24 +1341,43 @@ footer {
   .brand-link .crest i:nth-child(1) {
     --petal-x: -3px;
     --petal-y: -3px;
+    --spin-x: -8px;
+    --spin-y: -8px;
+    --patch-x: -2px;
+    --patch-y: -2px;
   }
   .brand-link .crest i:nth-child(2) {
     --petal-x: 3px;
     --petal-y: -3px;
+    --spin-x: 8px;
+    --spin-y: -8px;
+    --patch-x: 2px;
+    --patch-y: -2px;
     animation-delay: 55ms;
   }
   .brand-link .crest i:nth-child(3) {
     --petal-x: 3px;
     --petal-y: 3px;
+    --spin-x: 8px;
+    --spin-y: 8px;
+    --patch-x: 2px;
+    --patch-y: 2px;
     animation-delay: 110ms;
   }
   .brand-link .crest i:nth-child(4) {
     --petal-x: -3px;
     --petal-y: 3px;
+    --spin-x: -8px;
+    --spin-y: 8px;
+    --patch-x: -2px;
+    --patch-y: 2px;
     animation-delay: 165ms;
   }
   .brand-link:is(:hover, :focus-visible) .crest i {
-    translate: var(--petal-x) var(--petal-y);
+    animation-name: petal-spin-join;
+    animation-duration: 760ms;
+    animation-timing-function: cubic-bezier(0.2, 0.8, 0.25, 1);
+    animation-fill-mode: both;
   }
   .hero-copy > * {
     animation: rise-in 520ms cubic-bezier(0.22, 0.8, 0.25, 1) backwards;
@@ -1396,6 +1415,33 @@ footer {
     to {
       scale: 1;
       opacity: 1;
+    }
+  }
+  @keyframes petal-spin-join {
+    0% {
+      translate: 0 0;
+      rotate: 0deg;
+      scale: 1;
+    }
+    24% {
+      translate: var(--petal-x) var(--petal-y);
+      rotate: 180deg;
+      scale: 0.96;
+    }
+    62% {
+      translate: var(--spin-x) var(--spin-y);
+      rotate: 540deg;
+      scale: 0.82;
+    }
+    84% {
+      translate: var(--patch-x) var(--patch-y);
+      rotate: 660deg;
+      scale: 1.08;
+    }
+    100% {
+      translate: 0 0;
+      rotate: 720deg;
+      scale: 1;
     }
   }
   @keyframes rise-in {

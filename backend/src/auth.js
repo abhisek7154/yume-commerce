@@ -16,7 +16,7 @@ export function guard(...roles) {
     next();
   };
 }
-export function authRoutes(app, db) {
+export function authRoutes(app, db, settings) {
   const limit = rateLimit({
     windowMs: 15 * 60 * 1000,
     limit: 80,
@@ -118,6 +118,11 @@ export function authRoutes(app, db) {
       ["admin", "sales", "user"].includes(role) && typeof enabled === "boolean",
       400,
       "Choose a valid role and account state.",
+    );
+    requireValue(
+      settings.demo || role !== "admin",
+      400,
+      "This private installation has one administrator.",
     );
     const user = await db.transaction(async (tx) => {
       const result = await one(

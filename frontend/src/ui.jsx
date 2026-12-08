@@ -126,7 +126,15 @@ export function ProductCard({ p, saved, save, inspect, add }) {
     </article>
   );
 }
-export function Bag({ bag, change, checkout, working, shop, retry }) {
+export function Bag({
+  bag,
+  change,
+  checkout,
+  working,
+  shop,
+  retry,
+  paymentMode,
+}) {
   const total = bag.reduce((s, p) => s + p.quantity * p.price, 0);
   if (!bag.length && !retry)
     return (
@@ -199,7 +207,11 @@ export function Bag({ bag, change, checkout, working, shop, retry }) {
               ? "Retry payment verification"
               : "Checkout"}
         </button>
-        <small>Test checkout powered by Razorpay</small>
+        <small>
+          {paymentMode === "live"
+            ? "Secure checkout powered by Razorpay"
+            : "Test checkout powered by Razorpay"}
+        </small>
       </aside>
     </div>
   );

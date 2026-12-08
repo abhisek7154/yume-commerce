@@ -1,17 +1,28 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import { hashPassword } from "./passwords.js";
+import { checkPassword, hashPassword } from "./passwords.js";
 import { one } from "./db.js";
 
 import pieces from "../../shared/collection.json" with { type: "json" };
 export const categories = [...new Set(pieces.map((p) => p.category))];
 
 export async function seed(db, settings) {
+  if (!settings.demo) {
+    if (
+      typeof settings.adminEmail !== "string" ||
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(settings.adminEmail.trim()) ||
+      typeof settings.adminPassword !== "string" ||
+      settings.adminPassword.length < 12 ||
+      settings.adminPassword.length > 128
+    )
+      throw new Error(
+        "Set a valid ADMIN_EMAIL and an ADMIN_PASSWORD between 12 and 128 characters for a private installation.",
+      );
+  }
   await db.transaction(async (tx) => {
     const first = await one(
       tx,
       "INSERT INTO installation VALUES ('catalog-v1') ON CONFLICT DO NOTHING RETURNING key",
     );
-    if (!first) return;
     async function add(name, email, role, password, enabled = true) {
       const id = randomUUID();
       await tx.query(
@@ -22,15 +33,10 @@ export async function seed(db, settings) {
     }
     const locked = () => randomBytes(32).toString("hex");
     const demoPassword = "YumeDemo24!";
-    const studio = await add(
-      "Yume Studio",
-      settings.demo ? "sales@yume.example" : "studio@yume.invalid",
-      "sales",
-      settings.demo ? demoPassword : locked(),
-      settings.demo,
-    );
+    let studio;
     let curator;
     if (settings.demo) {
+      if (!first) return;
       curator = await add(
         "Studio Admin",
         "admin@yume.example",
@@ -39,21 +45,66 @@ export async function seed(db, settings) {
       );
       await add("Alex Morgan", "buyer@yume.example", "user", demoPassword);
     } else {
-      if (
-        !settings.adminEmail ||
-        !settings.adminPassword ||
-        settings.adminPassword.length < 12
-      )
-        throw new Error(
-          "Set ADMIN_EMAIL and an ADMIN_PASSWORD of at least 12 characters for the first start.",
-        );
-      curator = await add(
-        "Studio Admin",
-        settings.adminEmail.trim().toLowerCase(),
-        "admin",
-        settings.adminPassword,
+      const email = settings.adminEmail.trim().toLowerCase();
+      const existing = await one(
+        tx,
+        "SELECT id,password_hash FROM users WHERE email=$1",
+        [email],
       );
+      if (!existing) {
+        curator = await add(
+          "Studio Admin",
+          email,
+          "admin",
+          settings.adminPassword,
+        );
+      } else {
+        curator = existing.id;
+        const passwordMatches = await checkPassword(
+          settings.adminPassword,
+          existing.password_hash,
+        );
+        if (!passwordMatches) {
+          await tx.query(
+            "UPDATE users SET name='Studio Admin',role='admin',password_hash=$1,enabled=true WHERE id=$2",
+            [await hashPassword(settings.adminPassword), existing.id],
+          );
+          await tx.query("DELETE FROM sessions WHERE user_id=$1", [
+            existing.id,
+          ]);
+        } else {
+          await tx.query(
+            "UPDATE users SET name='Studio Admin',role='admin',enabled=true WHERE id=$1",
+            [existing.id],
+          );
+        }
+      }
+      await tx.query(
+        `DELETE FROM sessions WHERE user_id IN (
+          SELECT id FROM users
+          WHERE (role='admin' AND email<>$1)
+            OR (email IN ('admin@yume.example','sales@yume.example','buyer@yume.example') AND email<>$1)
+        )`,
+        [email],
+      );
+      await tx.query(
+        `UPDATE users SET role='user',enabled=false
+         WHERE email IN ('admin@yume.example','sales@yume.example','buyer@yume.example') AND email<>$1`,
+        [email],
+      );
+      await tx.query(
+        "UPDATE users SET role='user' WHERE role='admin' AND email<>$1",
+        [email],
+      );
+      if (!first) return;
     }
+    studio = await add(
+      "Yume Studio",
+      settings.demo ? "sales@yume.example" : "studio@yume.invalid",
+      "sales",
+      settings.demo ? demoPassword : locked(),
+      settings.demo,
+    );
     for (const [i, piece] of pieces.entries()) {
       const { name, category, material, description, price, image } = piece;
       await tx.query(

@@ -11,7 +11,7 @@ Yume is a Japanese-inspired shop for furniture, lighting and everyday objects. T
 | Catalog | Keyword, category, inclusive price range and sort order are applied together in a parameterized query. The same six seed pieces supply the local shop and the standalone Vercel catalog preview. | API tests check combined filters. Browser checks cover search, filters, empty results and mobile layout. |
 | Product images | An authorized seller or admin requests a signature. The browser sends the file directly to Cloudinary. The API verifies the returned upload receipt and delivery URL before saving the product. | The signing and receipt logic ran against fixtures. A cloud-account upload still needs configured credentials. Seed photography ships with the storefront. |
 | Wishlist and bag | Both are private database records. The bag tracks quantities from 1 to 99. Removing the last unit deletes the line. The first add or save resumes after sign-in. | Browser checks save a piece, add another to the bag, change its quantity and reload. |
-| Checkout | The server prices the bag, snapshots its items and creates a Razorpay test order. It checks the callback HMAC and fetches the payment to confirm capture, amount, currency and provider order ID. | Offline gateway tests cover pending capture, invalid signatures, concurrent callbacks, verified order creation and remaining cart quantities. Live provider verification is pending. |
+| Checkout | The server prices the bag, snapshots its items and creates a Razorpay order using test or live credentials. It checks the callback HMAC and fetches the payment to confirm capture, amount, currency and provider order ID. | Offline gateway tests cover pending capture, invalid signatures, concurrent callbacks, verified order creation and remaining cart quantities. Live provider verification requires the merchant's credentials. |
 | Order operations | An order records immutable product details. Sellers see totals for their own lines. Admins see overall sales, orders, inventory and account counts, and can update fulfillment status. | A mixed-seller order test checks seller totals, admin totals and the buyer’s updated status. |
 | Hosting | The Vite workspace builds from `frontend/`. A Render Blueprint defines an Express service and managed PostgreSQL database. The Vercel build supports browsing before the Render URL is set. | Current hosting links and verification status are recorded in the [README](../README.md). |
 
@@ -27,15 +27,7 @@ A product can be removed after purchase. Soft deletion removes it from shopping 
 
 ## Scope and remaining work
 
-- Live Cloudinary uploads and Razorpay test payments require the merchant's provider settings. A buyer receives a clear error and retains the bag when checkout is unconfigured.
+- Cloudinary uploads and Razorpay test/live payments require the merchant's provider settings. A buyer receives a clear error and retains the bag when checkout is unconfigured.
 - A received payment callback can be retried in the same browser tab. Recovery after a lost browser callback would require a webhook or a reconciliation job.
 - The shop uses INR with delivery included. It does not model stock, refunds, shipping addresses or carrier integration.
-- The Render configuration targets a dedicated assessment sandbox. Its three demo accounts have publicly documented credentials. Use a fresh private database and private administrator credentials for a separate production installation.
-
-## Test logins
-
-| Role | Email | Password |
-| --- | --- | --- |
-| Admin | admin@yume.example | YumeDemo24! |
-| Sales person | sales@yume.example | YumeDemo24! |
-| Buyer | buyer@yume.example | YumeDemo24! |
+- The Render configuration disables demo accounts and provisions one private administrator from server-side environment variables. Existing demo users are disabled on private startup.

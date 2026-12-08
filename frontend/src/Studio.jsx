@@ -178,7 +178,13 @@ function ProductForm({ piece, close, done }) {
     </Modal>
   );
 }
-export function Studio({ user, personal = false, notify, onCatalogChange }) {
+export function Studio({
+  user,
+  demo,
+  personal = false,
+  notify,
+  onCatalogChange,
+}) {
   const admin = !personal && user.role === "admin",
     manager = !personal && user.role !== "user";
   const [tab, setTab] = useState(manager ? "products" : "orders"),
@@ -361,11 +367,13 @@ export function Studio({ user, personal = false, notify, onCatalogChange }) {
                   )
                 }
               >
-                {Object.entries(roleNames).map(([r, l]) => (
-                  <option key={r} value={r}>
-                    {l}
-                  </option>
-                ))}
+                {Object.entries(roleNames)
+                  .filter(([r]) => demo || r !== "admin")
+                  .map(([r, l]) => (
+                    <option key={r} value={r}>
+                      {l}
+                    </option>
+                  ))}
               </select>
               <button
                 className="secondary small"
