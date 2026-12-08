@@ -21,12 +21,12 @@ export async function seed(db, settings) {
       return id;
     }
     const locked = () => randomBytes(32).toString('hex');
-    const demoPassword = 'StillformDemo24!';
-    const studio = await add('Stillform Studio', settings.demo ? 'sales@stillform.example' : 'studio@stillform.invalid', 'sales', settings.demo ? demoPassword : locked(),settings.demo);
+    const demoPassword = 'YumeDemo24!';
+    const studio = await add('Yume Studio', settings.demo ? 'sales@yume.example' : 'studio@yume.invalid', 'sales', settings.demo ? demoPassword : locked(),settings.demo);
     let curator;
     if (settings.demo) {
-      curator = await add('Studio Admin','admin@stillform.example','admin',demoPassword);
-      await add('Alex Morgan','buyer@stillform.example','user',demoPassword);
+      curator = await add('Studio Admin','admin@yume.example','admin',demoPassword);
+      await add('Alex Morgan','buyer@yume.example','user',demoPassword);
     } else {
       if (!settings.adminEmail || !settings.adminPassword || settings.adminPassword.length < 12) throw new Error('Set ADMIN_EMAIL and an ADMIN_PASSWORD of at least 12 characters for the first start.');
       curator = await add('Studio Admin',settings.adminEmail.trim().toLowerCase(),'admin',settings.adminPassword);
