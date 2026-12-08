@@ -1,0 +1,279 @@
+import React, { useEffect, useRef, useState } from "react";
+import {
+  Search,
+  SlidersHorizontal,
+  ChevronDown,
+  X,
+  Plus,
+  SearchX,
+} from "lucide-react";
+import { api } from "./api.js";
+import { Empty, ProductCard, Modal, IconButton } from "./ui.jsx";
+
+export const categories = [
+  "Lighting",
+  "Furniture",
+  "Ceramics",
+  "Textiles",
+  "Objects",
+];
+export function Catalog({
+  saved,
+  save,
+  add,
+  inspect,
+  searchSignal,
+  selection,
+}) {
+  const [category, setCategory] = useState(selection?.category || ""),
+    [query, setQuery] = useState(""),
+    [sort, setSort] = useState("featured");
+  const [prices, setPrices] = useState({ min: "", max: "" }),
+    [filters, setFilters] = useState(false),
+    [draft, setDraft] = useState(prices);
+  const [products, setProducts] = useState(null),
+    [error, setError] = useState(""),
+    [revision, setRevision] = useState(0);
+  const section = useRef(null),
+    search = useRef(null);
+  const scroll = () =>
+    section.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  useEffect(() => {
+    if (searchSignal) {
+      scroll();
+      search.current?.focus({ preventScroll: true });
+    }
+  }, [searchSignal]);
+  useEffect(() => {
+    if (selection) {
+      setCategory(selection.category);
+      scroll();
+    }
+  }, [selection]);
+  useEffect(() => {
+    const controller = new AbortController();
+    const timer = setTimeout(
+      async () => {
+        try {
+          const data = await api(
+            "/catalog?" +
+              new URLSearchParams({
+                category,
+                q: query.trim(),
+                sort,
+                ...prices,
+              }),
+            { signal: controller.signal },
+          );
+          setProducts(data.products);
+          setError("");
+        } catch (e) {
+          if (e.name !== "AbortError") setError(e.message);
+        }
+      },
+      query ? 160 : 0,
+    );
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [category, query, sort, prices, revision]);
+  const reset = () => {
+    setCategory("");
+    setQuery("");
+    setPrices({ min: "", max: "" });
+    setSort("featured");
+  };
+  async function chair() {
+    try {
+      const { products } = await api("/catalog?q=Frame%20Lounge%20Chair");
+      if (products[0]) inspect(products[0]);
+      else scroll();
+    } catch {
+      scroll();
+    }
+  }
+  return (
+    <>
+      <section className="hero shell" aria-labelledby="hero-title">
+        <div className="hero-copy">
+          <div className="eyebrow">
+            <span className="rule" /> THE SLOW LIVING EDIT
+          </div>
+          <h1 id="hero-title">
+            The art of
+            <br />
+            <em>slow living.</em>
+          </h1>
+          <p>
+            Considered furniture, lighting and objects
+            <br className="desktop-break" /> for the spaces you call home.
+          </p>
+          <button className="primary" onClick={scroll}>
+            Shop the collection
+          </button>
+        </div>
+        <div className="hero-photo">
+          <img
+            src="/images/still-room.webp"
+            alt="Sunlight falls across an oak lounge chair, a paper pendant and a small ceramic vase."
+            fetchPriority="high"
+          />
+          <button
+            className="hotspot"
+            aria-label="Explore the Frame Lounge Chair"
+            onClick={chair}
+          >
+            <Plus size={16} />
+            <span>Frame Lounge Chair</span>
+          </button>
+        </div>
+      </section>
+      <section className="collection shell" id="collection" ref={section}>
+        <div className="section-title">
+          <div className="title-pair">
+            <h2>The collection</h2>
+            <span>{products?.length ?? "…"} pieces</span>
+          </div>
+          <label className="search">
+            <Search size={17} />
+            <input
+              ref={search}
+              aria-label="Search products"
+              placeholder="Search the collection"
+              maxLength={180}
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+            {query && (
+              <IconButton label="Clear search" onClick={() => setQuery("")}>
+                <X size={14} />
+              </IconButton>
+            )}
+          </label>
+        </div>
+        <div className="catalog-tools">
+          <div className="chips" aria-label="Product categories">
+            {["", ...categories].map((c) => (
+              <button
+                aria-pressed={c === category}
+                className={c === category ? "chip selected" : "chip"}
+                key={c}
+                onClick={() => setCategory(c)}
+              >
+                {c || "All pieces"}
+              </button>
+            ))}
+          </div>
+          <div className="sort-filter">
+            <button
+              className={
+                "filter-btn " + (prices.min || prices.max ? "applied" : "")
+              }
+              onClick={() => {
+                setDraft(prices);
+                setFilters(true);
+              }}
+            >
+              <SlidersHorizontal size={15} /> Filters
+              {prices.min || prices.max ? " · 1" : ""}
+            </button>
+            <label className="sort">
+              <select
+                aria-label="Sort products"
+                value={sort}
+                onChange={(e) => setSort(e.target.value)}
+              >
+                <option value="featured">Featured</option>
+                <option value="low">Price: low to high</option>
+                <option value="high">Price: high to low</option>
+                <option value="new">Newest</option>
+              </select>
+              <ChevronDown size={14} />
+            </label>
+          </div>
+        </div>
+        {error ? (
+          <Empty
+            icon={SearchX}
+            title="The collection couldn’t load"
+            detail={error}
+            action="Try again"
+            go={() => setRevision((r) => r + 1)}
+          />
+        ) : products === null ? (
+          <p className="loading">Loading the collection…</p>
+        ) : products.length ? (
+          <div className="product-grid">
+            {products.map((p) => (
+              <ProductCard
+                key={p.id}
+                p={p}
+                saved={saved(p)}
+                {...{ save, add, inspect }}
+              />
+            ))}
+          </div>
+        ) : (
+          <Empty
+            icon={SearchX}
+            title="No pieces found"
+            detail="Try another search or adjust your filters."
+            action="Clear filters"
+            go={reset}
+          />
+        )}
+      </section>
+      {filters && (
+        <Modal title="Price filter" close={() => setFilters(false)}>
+          <form
+            className="form"
+            onSubmit={(e) => {
+              e.preventDefault();
+              setPrices(draft);
+              setFilters(false);
+            }}
+          >
+            <div className="two-col">
+              <label>
+                Minimum (₹)
+                <input
+                  type="number"
+                  min="0"
+                  max={draft.max || 99999999}
+                  step=".01"
+                  value={draft.min}
+                  onChange={(e) => setDraft({ ...draft, min: e.target.value })}
+                />
+              </label>
+              <label>
+                Maximum (₹)
+                <input
+                  type="number"
+                  min={draft.min || 0}
+                  max="99999999"
+                  step=".01"
+                  value={draft.max}
+                  onChange={(e) => setDraft({ ...draft, max: e.target.value })}
+                />
+              </label>
+            </div>
+            <div className="actions">
+              <button
+                type="button"
+                className="secondary"
+                onClick={() => {
+                  setPrices({ min: "", max: "" });
+                  setFilters(false);
+                }}
+              >
+                Clear
+              </button>
+              <button className="primary">Apply filter</button>
+            </div>
+          </form>
+        </Modal>
+      )}
+    </>
+  );
+}

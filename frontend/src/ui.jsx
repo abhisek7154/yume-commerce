@@ -1,0 +1,206 @@
+import React, { useEffect, useRef } from "react";
+import { X, Heart, Plus, ShoppingBag, Minus, Trash2 } from "lucide-react";
+import { money } from "./api.js";
+
+export function Brand() {
+  return (
+    <span className="brand">
+      <span className="crest" aria-hidden="true">
+        <i />
+        <i />
+        <i />
+        <i />
+      </span>
+      yume<span className="brand-dot">.</span>
+    </span>
+  );
+}
+export function IconButton({ label, children, ...props }) {
+  return (
+    <button className="icon-btn" title={label} aria-label={label} {...props}>
+      {children}
+    </button>
+  );
+}
+export function Modal({ title, children, close, wide = false }) {
+  const ref = useRef(null);
+  useEffect(() => {
+    const el = ref.current;
+    const previous = document.activeElement;
+    el.showModal();
+    const before = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      el.close();
+      document.body.style.overflow = before;
+      previous?.focus?.();
+    };
+  }, []);
+  return (
+    <dialog
+      ref={ref}
+      className={"modal " + (wide ? "wide" : "")}
+      onCancel={(e) => {
+        e.preventDefault();
+        close();
+      }}
+      onClick={(e) => {
+        if (e.target === ref.current) {
+          const r = ref.current.getBoundingClientRect();
+          if (
+            e.clientX < r.left ||
+            e.clientX > r.right ||
+            e.clientY < r.top ||
+            e.clientY > r.bottom
+          )
+            close();
+        }
+      }}
+      aria-label={title}
+    >
+      <div className="modal-head">
+        <h2>{title}</h2>
+        <IconButton label="Close dialog" onClick={close}>
+          <X />
+        </IconButton>
+      </div>
+      {children}
+    </dialog>
+  );
+}
+export function Empty({ icon: Icon = ShoppingBag, title, detail, action, go }) {
+  return (
+    <section className="empty">
+      <Icon size={32} strokeWidth={1.2} />
+      <h3>{title}</h3>
+      <p>{detail}</p>
+      {action && (
+        <button className="primary" onClick={go}>
+          {action}
+        </button>
+      )}
+    </section>
+  );
+}
+export function ProductCard({ p, saved, save, inspect, add }) {
+  return (
+    <article className="product">
+      <div className="product-photo">
+        <button
+          className="photo-link"
+          onClick={() => inspect(p)}
+          aria-label={"View " + p.name}
+        >
+          <img src={p.image} alt={p.name} loading="lazy" />
+        </button>
+        <button
+          className={"heart " + (saved ? "is-saved" : "")}
+          aria-label={
+            (saved ? "Remove from" : "Add to") + " wishlist: " + p.name
+          }
+          aria-pressed={saved}
+          onClick={() => save(p)}
+        >
+          <Heart size={17} />
+        </button>
+      </div>
+      <div className="product-info">
+        <div>
+          <p className="type">{p.category}</p>
+          <button className="product-name" onClick={() => inspect(p)}>
+            {p.name}
+          </button>
+          <p className="material">{p.material}</p>
+        </div>
+        <div className="price-col">
+          <b>{money(p.price)}</b>
+          <button
+            className="quick-add"
+            aria-label={"Add " + p.name + " to bag"}
+            onClick={() => add(p)}
+          >
+            <Plus size={16} />
+          </button>
+        </div>
+      </div>
+    </article>
+  );
+}
+export function Bag({ bag, change, checkout, working, shop, retry }) {
+  const total = bag.reduce((s, p) => s + p.quantity * p.price, 0);
+  if (!bag.length && !retry)
+    return (
+      <Empty
+        title="Your bag is empty"
+        detail="Find something you’d like to live with."
+        action="Browse the collection"
+        go={shop}
+      />
+    );
+  return (
+    <div className="bag-layout">
+      <div>
+        {bag.map((p) => (
+          <div className="bag-row" key={p.id}>
+            <img src={p.image} alt={p.name} />
+            <div className="bag-detail">
+              <small>{p.category}</small>
+              <h3>{p.name}</h3>
+              <p>{money(p.price)}</p>
+              <div className="quantity">
+                <IconButton
+                  label={"Decrease " + p.name + " quantity"}
+                  disabled={working}
+                  onClick={() => change(p, p.quantity - 1)}
+                >
+                  <Minus size={14} />
+                </IconButton>
+                <span>{p.quantity}</span>
+                <IconButton
+                  label={"Increase " + p.name + " quantity"}
+                  disabled={working || p.quantity >= 99}
+                  onClick={() => change(p, p.quantity + 1)}
+                >
+                  <Plus size={14} />
+                </IconButton>
+              </div>
+            </div>
+            <div className="bag-end">
+              <b>{money(p.quantity * p.price)}</b>
+              <IconButton
+                label={"Remove " + p.name}
+                disabled={working}
+                onClick={() => change(p, 0)}
+              >
+                <Trash2 size={16} />
+              </IconButton>
+            </div>
+          </div>
+        ))}
+      </div>
+      <aside className="summary-box">
+        <h2>Order summary</h2>
+        <div>
+          <span>Subtotal</span>
+          <b>{money(total)}</b>
+        </div>
+        <div>
+          <span>Delivery</span>
+          <span>Included</span>
+        </div>
+        <div className="total">
+          <b>Total</b>
+          <b>{money(total)}</b>
+        </div>
+        <button className="primary full" disabled={working} onClick={checkout}>
+          {working
+            ? "Please wait…"
+            : retry
+              ? "Retry payment verification"
+              : "Checkout"}
+        </button>
+        <small>Test checkout powered by Razorpay</small>
+      </aside>
+    </div>
+  );
+}
