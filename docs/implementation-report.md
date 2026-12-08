@@ -27,7 +27,7 @@ A product can be removed after purchase. Soft deletion removes it from shopping 
 
 ## Scope and remaining work
 
-- Cloudinary uploads and payment-provider checkouts require provider settings. The current public deployment has no Stripe test key and checkout is unavailable. Stripe test transactions use the provider's test environment and do not move real funds; the optional simulated mode also does not collect money.
+- Cloudinary uploads require provider settings. The current public deployment has simulated checkout enabled; it records demo orders but does not contact a payment provider or collect money. Stripe and Razorpay modes require provider credentials.
 - A received payment callback can be retried in the same browser tab. Recovery after a lost browser callback would require a webhook or a reconciliation job.
 - The shop uses INR with delivery included. It does not model stock, refunds, shipping addresses or carrier integration.
 - The Render configuration disables demo accounts and provisions one private administrator from server-side environment variables. Existing demo users are disabled on private startup.

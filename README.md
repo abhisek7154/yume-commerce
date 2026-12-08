@@ -14,7 +14,7 @@ Yume is a Japanese-inspired design shop with separate buyer, seller and administ
 | [GitHub repository](https://github.com/abhisek7154/yume-commerce) | Application, source assets, tests and milestone history |
 | [Feature pull request](https://github.com/abhisek7154/yume-commerce/pull/1) | Implementation and review history |
 | Vercel frontend | [Live storefront](https://frontend-five-lemon-70.vercel.app/) connected to the Render API. |
-| Render API | [Live API health](https://yume-commerce-api.onrender.com/api/health). Stripe test checkout is unavailable until a test secret key is configured. The optional no-charge simulation is currently disabled. |
+| Render API | [Live API health](https://yume-commerce-api.onrender.com/api/health). The public demo uses a clearly labelled simulated checkout and collects no payment. |
 | [Implementation report](docs/implementation-report.md) | Feature details, verification, challenges and limitations |
 
 ## Run locally
@@ -53,7 +53,7 @@ The local database runs through PGlite. On Render the API uses managed PostgreSQ
 | Catalog | The API combines keyword, category, minimum and maximum price, and sort order. The responsive grid opens product details and supports wishlist and bag actions. |
 | Inventory | Sellers manage their own products. Admins manage the entire catalog. New images upload directly from the browser to Cloudinary. The API checks the upload receipt and stores the URL. |
 | Wishlist and bag | Both persist per account. Buyers can adjust quantities, remove pieces and see their bag count across pages. |
-| Checkout | The API prices orders server-side and records them transactionally. Stripe test mode redirects to hosted Checkout and verifies a paid session server-side; Razorpay test/live payments use signature and capture verification. An explicitly enabled simulated mode creates no-charge demo orders without contacting a provider. |
+| Checkout | The API prices orders server-side and records them transactionally. The public deployment uses an explicitly enabled simulated mode that creates clearly labelled no-charge demo orders without contacting a provider. Stripe test and Razorpay test/live integrations are available when configured. |
 | Dashboards | Buyers see their purchases. Sellers see the lines they supplied. Admins view sales totals, manage accounts and update order fulfillment. |
 | Hosting and verification | Vercel builds the frontend workspace. Render service and database definitions are in the root Blueprint. See the deployment table for live status. |
 
