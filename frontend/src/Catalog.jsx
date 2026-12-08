@@ -10,13 +10,8 @@ import {
 import { api } from "./api.js";
 import { Empty, ProductCard, Modal, IconButton } from "./ui.jsx";
 
-export const categories = [
-  "Lighting",
-  "Furniture",
-  "Ceramics",
-  "Textiles",
-  "Objects",
-];
+import { categories, isPreview } from "./preview.js";
+export { categories };
 export function Catalog({
   saved,
   save,
@@ -37,7 +32,12 @@ export function Catalog({
   const section = useRef(null),
     search = useRef(null);
   const scroll = () =>
-    section.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    section.current?.scrollIntoView({
+      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
+        ? "auto"
+        : "smooth",
+      block: "start",
+    });
   useEffect(() => {
     if (searchSignal) {
       scroll();
@@ -133,7 +133,10 @@ export function Catalog({
         <div className="section-title">
           <div className="title-pair">
             <h2>The collection</h2>
-            <span>{products?.length ?? "…"} pieces</span>
+            <span>
+              {products?.length ?? "…"}{" "}
+              {products?.length === 1 ? "piece" : "pieces"}
+            </span>
           </div>
           <label className="search">
             <Search size={17} />
@@ -193,6 +196,11 @@ export function Catalog({
             </label>
           </div>
         </div>
+        {isPreview && (
+          <p className="preview-note">
+            Catalog preview · Accounts and checkout are awaiting the shop API.
+          </p>
+        )}
         {error ? (
           <Empty
             icon={SearchX}
