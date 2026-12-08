@@ -1,0 +1,157 @@
+import assert from "node:assert/strict";
+import { once } from "node:events";
+import { fileURLToPath } from "node:url";
+import { chromium } from "playwright-core";
+import { createServer } from "vite";
+import { openDatabase } from "../backend/src/db.js";
+import { seed } from "../backend/src/seed.js";
+import { createApp } from "../backend/src/app.js";
+
+const root = fileURLToPath(new URL("../frontend/", import.meta.url));
+const screenshot = (name) =>
+  fileURLToPath(new URL("../docs/" + name + ".png", import.meta.url));
+const capture = process.argv.includes("--screenshots");
+const settings = { localData: "memory://", demo: true };
+const db = await openDatabase(settings);
+await seed(db, settings);
+const api = createApp(db, settings).listen(0, "127.0.0.1");
+await once(api, "listening");
+const web = await createServer({
+  root,
+  configFile: root + "/vite.config.js",
+  logLevel: "error",
+  server: {
+    host: "127.0.0.1",
+    port: 0,
+    strictPort: false,
+    proxy: { "/api": "http://127.0.0.1:" + api.address().port },
+  },
+});
+let browser;
+try {
+  await web.listen();
+  const origin = "http://127.0.0.1:" + web.httpServer.address().port;
+  browser = await chromium.launch({
+    channel: process.env.BROWSER_CHANNEL || "chrome",
+    headless: true,
+  });
+  const page = await browser.newPage({
+    viewport: { width: 1440, height: 1000 },
+  });
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.goto(origin);
+  await page.locator(".product").first().waitFor();
+  await page.evaluate(() => document.fonts.ready);
+  assert.equal(await page.locator(".product").count(), 6);
+  const petal = page.locator(".brand-link .crest i").first();
+  assert.equal(
+    await petal.evaluate((el) => getComputedStyle(el).animationName),
+    "petal-arrive",
+  );
+  await page.locator(".brand-link").hover();
+  await page.waitForFunction(
+    () =>
+      getComputedStyle(document.querySelector(".brand-link .crest i"))
+        .translate === "-3px -3px",
+  );
+  await page.mouse.move(0, 0);
+  await page.evaluate(() =>
+    Promise.all(
+      document.getAnimations().map((a) => a.finished.catch(() => {})),
+    ),
+  );
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  assert.equal(
+    await petal.evaluate((el) => getComputedStyle(el).animationName),
+    "none",
+  );
+  if (capture) await page.screenshot({ path: screenshot("shop-desktop") });
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert.equal(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+    390,
+  );
+  if (capture) await page.screenshot({ path: screenshot("shop-mobile") });
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.getByRole("button", { name: "Lighting", exact: true }).click();
+  await page.waitForFunction(
+    () => document.querySelectorAll(".product").length === 2,
+  );
+  await page.getByRole("textbox", { name: "Search products" }).fill("Halo");
+  await page.waitForFunction(
+    () => document.querySelectorAll(".product").length === 1,
+  );
+  await page.getByRole("button", { name: "Filters", exact: true }).click();
+  await page.getByLabel("Maximum (₹)", { exact: true }).fill("100");
+  await page.getByRole("button", { name: "Apply filter" }).click();
+  await page.getByText("No pieces found").waitFor();
+  await page.getByRole("button", { name: "Clear filters" }).click();
+  await page
+    .getByRole("button", { name: "View Halo Paper Pendant", exact: true })
+    .click();
+  await page.getByRole("button", { name: "Add to bag", exact: true }).click();
+  await page.getByRole("button", { name: "Buyer", exact: true }).click();
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Sign in", exact: true })
+    .last()
+    .click();
+  await page.getByRole("button", { name: "Shopping bag, 1 items" }).waitFor();
+  await page
+    .getByRole("button", { name: "Add to wishlist: Rill Terracotta Vase" })
+    .click();
+  await page
+    .getByRole("button", { name: "Remove from wishlist: Rill Terracotta Vase" })
+    .waitFor();
+  await page
+    .getByRole("button", { name: "Wishlist", exact: true })
+    .first()
+    .click();
+  await page
+    .locator(".product-name")
+    .getByText("Rill Terracotta Vase")
+    .waitFor();
+  await page.getByRole("button", { name: "Shopping bag, 1 items" }).click();
+  await page
+    .getByRole("button", { name: "Increase Halo Paper Pendant quantity" })
+    .click();
+  await page.getByRole("button", { name: "Shopping bag, 2 items" }).waitFor();
+  await page.reload();
+  await page.getByRole("button", { name: "Shopping bag, 2 items" }).waitFor();
+  await page.getByRole("button", { name: "Checkout", exact: true }).click();
+  await page
+    .getByRole("alert")
+    .getByText(/Razorpay test credentials/)
+    .waitFor();
+  await page.getByRole("button", { name: "Your account", exact: true }).click();
+  await page.getByRole("button", { name: "Sign out", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Sign in", exact: true })
+    .first()
+    .click();
+  await page.getByRole("button", { name: "Admin", exact: true }).click();
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Sign in", exact: true })
+    .last()
+    .click();
+  await page.getByRole("button", { name: "Studio", exact: true }).click();
+  await page.locator(".inventory-row").first().waitFor();
+  await page.locator(".toast").waitFor({ state: "hidden" });
+  if (capture) await page.screenshot({ path: screenshot("studio") });
+  await page.getByRole("button", { name: "Add product" }).click();
+  await page.getByLabel("Product name").waitFor();
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Accounts", exact: true }).click();
+  await page.getByText("buyer@yume.example").waitFor();
+  assert.deepEqual(errors, []);
+  console.log(
+    "Desktop, mobile, logo motion, reduced motion, filters, buyer bag and wishlist, checkout configuration, and admin studio passed.",
+  );
+} finally {
+  await browser?.close();
+  await web.close();
+  await new Promise((resolve) => api.close(resolve));
+  await db.close();
+}

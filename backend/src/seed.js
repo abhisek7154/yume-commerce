@@ -2,63 +2,9 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { hashPassword } from "./passwords.js";
 import { one } from "./db.js";
 
-export const categories = [
-  "Lighting",
-  "Furniture",
-  "Ceramics",
-  "Textiles",
-  "Objects",
-];
-const pieces = [
-  [
-    "Halo Paper Pendant",
-    "Lighting",
-    "Washi paper",
-    "An airy sphere of ribbed paper diffuses light into a soft, even glow. Suspend it above a reading chair or a small dining table.",
-    480000,
-    "halo",
-  ],
-  [
-    "Frame Lounge Chair",
-    "Furniture",
-    "Oak & linen",
-    "Generous linen cushions rest on an exposed oak frame. A low seat and gently angled back invite a slower afternoon.",
-    2450000,
-    "frame",
-  ],
-  [
-    "Rill Terracotta Vase",
-    "Ceramics",
-    "Unglazed terracotta",
-    "Fine ridges trace the curve of this terracotta vessel. Display it on its own or fill it with a few dried stems.",
-    265000,
-    "rill",
-  ],
-  [
-    "Moss Linen Throw",
-    "Textiles",
-    "Washed linen",
-    "A soft olive throw with a relaxed weave and a short fringed edge. Fold it across the foot of a bed or over a favourite chair.",
-    390000,
-    "moss",
-  ],
-  [
-    "Quarry Footed Bowl",
-    "Objects",
-    "Natural travertine",
-    "A shallow bowl carved from pale, porous stone. Its low foot lifts the profile just above the tabletop.",
-    340000,
-    "quarry",
-  ],
-  [
-    "Dome Table Lamp",
-    "Lighting",
-    "Lacquered metal",
-    "A rounded shade and compact base in glossy rust red. A warm pool of light for a bedside or a desk.",
-    620000,
-    "dome",
-  ],
-];
+import pieces from "../../shared/collection.json" with { type: "json" };
+export const categories = [...new Set(pieces.map((p) => p.category))];
+
 export async function seed(db, settings) {
   await db.transaction(async (tx) => {
     const first = await one(
@@ -109,7 +55,7 @@ export async function seed(db, settings) {
       );
     }
     for (const [i, piece] of pieces.entries()) {
-      const [name, category, material, description, price, slug] = piece;
+      const { name, category, material, description, price, image } = piece;
       await tx.query(
         "INSERT INTO products(id,owner_id,name,category,material,description,price,image,position) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)",
         [
@@ -120,7 +66,7 @@ export async function seed(db, settings) {
           material,
           description,
           price,
-          "/images/" + slug + ".webp",
+          image,
           i + 1,
         ],
       );

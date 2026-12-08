@@ -21,6 +21,7 @@ import { api, money, loadCheckout } from "./api.js";
 import { Catalog, categories } from "./Catalog.jsx";
 import { Studio } from "./Studio.jsx";
 import { Account } from "./Account.jsx";
+import { isPreview } from "./preview.js";
 import { Brand, Modal, IconButton, Empty, ProductCard, Bag } from "./ui.jsx";
 
 const emptyBag = { cart: [], wishlist: [] };
@@ -123,6 +124,11 @@ function App() {
     setChoice(1);
   }
   function signIn(action) {
+    if (isPreview) {
+      setPiece(null);
+      notify("Accounts will open when the shop API is connected.");
+      return;
+    }
     pending.current = action;
     setPiece(null);
     setAuth(true);
@@ -207,7 +213,7 @@ function App() {
     sessionStorage.removeItem(pendingKey);
     setBag(await api("/bag"));
     setPaymentError("");
-    go(user.role === "user" ? "orders" : "studio");
+    go("orders");
     notify("Payment verified. Your order has been saved.");
   }
   async function checkout() {
@@ -338,7 +344,7 @@ function App() {
             onClick={() => go("bag")}
           >
             <ShoppingBag size={19} />
-            <span>{count}</span>
+            <span key={count}>{count}</span>
           </button>
           <span className="divider" />
           <button
@@ -452,7 +458,7 @@ function App() {
               <Studio
                 key={user.id + page}
                 user={user}
-                initialTab={page === "orders" ? "orders" : "products"}
+                personal={page === "orders"}
                 notify={notify}
                 onCatalogChange={() => {
                   setRevision((v) => v + 1);
@@ -515,6 +521,11 @@ function App() {
                 ? "View order history"
                 : "Open studio dashboard"}
             </button>
+            {user.role !== "user" && (
+              <button className="secondary" onClick={() => go("orders")}>
+                My purchases
+              </button>
+            )}
             <button className="secondary" onClick={logout}>
               Sign out
             </button>

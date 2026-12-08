@@ -1,0 +1,50 @@
+[
+  {
+    "name": "Halo Paper Pendant",
+    "category": "Lighting",
+    "material": "Washi paper",
+    "description": "An airy sphere of ribbed paper diffuses light into a soft, even glow. Suspend it above a reading chair or a small dining table.",
+    "price": 480000,
+    "image": "/images/halo.webp"
+  },
+  {
+    "name": "Frame Lounge Chair",
+    "category": "Furniture",
+    "material": "Oak & linen",
+    "description": "Generous linen cushions rest on an exposed oak frame. A low seat and gently angled back invite a slower afternoon.",
+    "price": 2450000,
+    "image": "/images/frame.webp"
+  },
+  {
+    "name": "Rill Terracotta Vase",
+    "category": "Ceramics",
+    "material": "Unglazed terracotta",
+    "description": "Fine ridges trace the curve of this terracotta vessel. Display it on its own or fill it with a few dried stems.",
+    "price": 265000,
+    "image": "/images/rill.webp"
+  },
+  {
+    "name": "Moss Linen Throw",
+    "category": "Textiles",
+    "material": "Washed linen",
+    "description": "A soft olive throw with a relaxed weave and a short fringed edge. Fold it across the foot of a bed or over a favourite chair.",
+    "price": 390000,
+    "image": "/images/moss.webp"
+  },
+  {
+    "name": "Quarry Footed Bowl",
+    "category": "Objects",
+    "material": "Natural travertine",
+    "description": "A shallow bowl carved from pale, porous stone. Its low foot lifts the profile just above the tabletop.",
+    "price": 340000,
+    "image": "/images/quarry.webp"
+  },
+  {
+    "name": "Dome Table Lamp",
+    "category": "Lighting",
+    "material": "Lacquered metal",
+    "description": "A rounded shade and compact base in glossy rust red. A warm pool of light for a bedside or a desk.",
+    "price": 620000,
+    "image": "/images/dome.webp"
+  }
+]

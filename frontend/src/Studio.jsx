@@ -178,15 +178,10 @@ function ProductForm({ piece, close, done }) {
     </Modal>
   );
 }
-export function Studio({
-  user,
-  initialTab = "products",
-  notify,
-  onCatalogChange,
-}) {
-  const admin = user.role === "admin",
-    manager = user.role !== "user";
-  const [tab, setTab] = useState(manager ? initialTab : "orders"),
+export function Studio({ user, personal = false, notify, onCatalogChange }) {
+  const admin = !personal && user.role === "admin",
+    manager = !personal && user.role !== "user";
+  const [tab, setTab] = useState(manager ? "products" : "orders"),
     [rows, setRows] = useState(null),
     [stats, setStats] = useState(null),
     [error, setError] = useState("");
@@ -201,7 +196,7 @@ export function Studio({
     setError("");
     const path = {
       products: "/manage/products",
-      orders: "/orders",
+      orders: personal ? "/orders?view=mine" : "/orders",
       users: "/admin/users",
     }[tab];
     Promise.all([api(path), admin ? api("/admin/stats") : null])
@@ -217,7 +212,7 @@ export function Studio({
     return () => {
       alive = false;
     };
-  }, [tab, revision, admin]);
+  }, [tab, revision, admin, personal]);
   async function mutate(path, options, text) {
     setBusy(true);
     try {
