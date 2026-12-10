@@ -21,8 +21,15 @@ import { api, money, loadCheckout } from "./api.js";
 import { Catalog, categories } from "./Catalog.jsx";
 import { Studio } from "./Studio.jsx";
 import { Account } from "./Account.jsx";
-import { isPreview } from "./preview.js";
-import { Brand, Modal, IconButton, Empty, ProductCard, Bag } from "./ui.jsx";
+import {
+  Brand,
+  HomeBrand,
+  Modal,
+  IconButton,
+  Empty,
+  ProductCard,
+  Bag,
+} from "./ui.jsx";
 
 const emptyBag = { cart: [], wishlist: [] };
 const route = () => {
@@ -64,12 +71,23 @@ function App() {
     timer.current = setTimeout(() => setToast(""), 4000);
   };
   useEffect(() => {
-    api("/settings")
-      .then((s) => {
-        setDemo(s.demoAccounts);
-        setPaymentMode(s.paymentMode);
-      })
-      .catch(() => {});
+    const controller = new AbortController();
+    function refreshSettings() {
+      api("/settings", { signal: controller.signal })
+        .then((s) => {
+          setDemo(s.demoAccounts);
+          setPaymentMode(s.paymentMode);
+        })
+        .catch(() => {});
+    }
+    refreshSettings();
+    window.addEventListener("online", refreshSettings);
+    return () => {
+      controller.abort();
+      window.removeEventListener("online", refreshSettings);
+    };
+  }, [page]);
+  useEffect(() => {
     if (sessionStorage.getItem("yume.token"))
       Promise.all([api("/auth/me"), api("/bag")])
         .then(([u, b]) => {
@@ -137,11 +155,6 @@ function App() {
     setChoice(1);
   }
   function signIn(action) {
-    if (isPreview) {
-      setPiece(null);
-      notify("Accounts will open when the shop API is connected.");
-      return;
-    }
     pending.current = action;
     setPiece(null);
     setAuth(true);
@@ -333,7 +346,7 @@ function App() {
     try {
       await api("/checkout/demo/complete", {
         method: "POST",
-        body: { order_id: demoPayment.orderId },
+        body: { order_id: demoPayment.orderId, method: demoMethod },
       });
       setDemoPayment(null);
       setBag(await api("/bag"));
@@ -372,19 +385,14 @@ function App() {
       </a>
       <div className="announcement">Where dreams meet everyday essentials.</div>
       <header className="masthead shell">
-        <a
-          className="brand-link"
-          href="#shop"
-          onClick={() => {
+        <HomeBrand
+          onHome={() => {
             go("shop");
             setSelection(null);
             setSearchSignal(0);
             window.scrollTo(0, 0);
           }}
-          aria-label="Yume home"
-        >
-          <Brand />
-        </a>
+        />
         <nav className="desktop-nav" aria-label="Main navigation">
           <button
             className={page === "shop" ? "nav-active" : ""}
@@ -481,10 +489,6 @@ function App() {
             {page === "bag" || page === "wishlist" ? (
               <>
                 <div className="page-intro">
-                  <div className="eyebrow">
-                    <span className="rule" />
-                    YOUR COLLECTION
-                  </div>
                   <h1>{page === "bag" ? "Shopping bag" : "Your wishlist"}</h1>
                 </div>
                 {!ready ? (
@@ -598,7 +602,7 @@ function App() {
         <div className="shell footer-row">
           <div>
             <Brand />
-            <p>Where dreams meet everyday essentials.</p>
+            <p>Furniture, lighting and objects for home.</p>
           </div>
           <div className="footer-links">
             <button onClick={() => collection()}>Collection</button>
@@ -662,35 +666,44 @@ function App() {
                 <dt>Material</dt>
                 <dd>{piece.material}</dd>
               </dl>
-              <label className="piece-qty">
-                Quantity
-                <input
-                  type="number"
-                  min="1"
-                  max="99"
-                  value={choice}
-                  onChange={(e) => setChoice(e.target.value)}
-                />
-              </label>
-              <button
-                className="primary full"
-                disabled={
-                  working ||
-                  !Number.isInteger(+choice) ||
-                  +choice < 1 ||
-                  +choice > 99
-                }
-                onClick={() => action("cart", piece, +choice)}
-              >
-                <Plus size={16} /> Add to bag
-              </button>
-              <button
-                className="secondary full"
-                onClick={() => shared.save(piece)}
-              >
-                <Heart size={16} />
-                {saved(piece) ? "Remove from wishlist" : "Save to wishlist"}
-              </button>
+              {piece.preview ? (
+                <p className="preview-note">
+                  This is a preview. Reconnect to the collection to check
+                  availability.
+                </p>
+              ) : (
+                <>
+                  <label className="piece-qty">
+                    Quantity
+                    <input
+                      type="number"
+                      min="1"
+                      max="99"
+                      value={choice}
+                      onChange={(e) => setChoice(e.target.value)}
+                    />
+                  </label>
+                  <button
+                    className="primary full"
+                    disabled={
+                      working ||
+                      !Number.isInteger(+choice) ||
+                      +choice < 1 ||
+                      +choice > 99
+                    }
+                    onClick={() => action("cart", piece, +choice)}
+                  >
+                    <Plus size={16} /> Add to bag
+                  </button>
+                  <button
+                    className="secondary full"
+                    onClick={() => shared.save(piece)}
+                  >
+                    <Heart size={16} />
+                    {saved(piece) ? "Remove from wishlist" : "Save to wishlist"}
+                  </button>
+                </>
+              )}
             </div>
           </div>
         </Modal>

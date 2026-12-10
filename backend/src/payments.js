@@ -132,7 +132,7 @@ export function razorpay(settings) {
       stripeRequest("checkout/sessions/" + encodeURIComponent(id)),
   };
 }
-async function completeAttempt(tx, attempt, user, payment) {
+async function completeAttempt(tx, attempt, user, payment, mode, demoMethod = null) {
   const previous = await one(
     tx,
     "SELECT id,payment_id FROM orders WHERE attempt_id=$1",
@@ -148,8 +148,8 @@ async function completeAttempt(tx, attempt, user, payment) {
   }
   const id = randomUUID();
   await tx.query(
-    "INSERT INTO orders(id,user_id,attempt_id,payment_id,amount) VALUES($1,$2,$3,$4,$5)",
-    [id, user, attempt.id, payment, attempt.amount],
+    "INSERT INTO orders(id,user_id,attempt_id,payment_id,amount,payment_mode,demo_method) VALUES($1,$2,$3,$4,$5,$6,$7)",
+    [id, user, attempt.id, payment, attempt.amount, mode, demoMethod],
   );
   for (const item of attempt.items) {
     await tx.query(
@@ -271,6 +271,8 @@ export function paymentRoutes(app, db, gateway) {
       "Simulated checkout is not enabled.",
     );
     const order = req.body.order_id;
+    const method = req.body.method ?? null;
+    requireValue(method === null || ["upi","card","netbanking"].includes(method), 400, "Choose a simulated payment method.");
     requireValue(
       typeof order === "string" && /^demo_order_[a-f0-9]{32}$/.test(order),
       400,
@@ -287,7 +289,7 @@ export function paymentRoutes(app, db, gateway) {
       );
       requireValue(attempt, 404, "Checkout not found.");
       const payment = "demo_pay_" + attempt.id.replaceAll("-", "");
-      return completeAttempt(tx, attempt, req.user.id, payment);
+      return completeAttempt(tx, attempt, req.user.id, payment, "demo", method);
     });
     res.json({ id: result, demo: true });
   });
@@ -333,7 +335,7 @@ export function paymentRoutes(app, db, gateway) {
         409,
         "Stripe has not confirmed this test payment yet.",
       );
-      return completeAttempt(tx, attempt, req.user.id, payment);
+      return completeAttempt(tx, attempt, req.user.id, payment, "stripe-test");
     });
     res.json({ id: result, stripe: true });
   });
@@ -395,7 +397,7 @@ export function paymentRoutes(app, db, gateway) {
         409,
         "Payment capture has not been confirmed. You can retry verification from your bag.",
       );
-      return completeAttempt(tx, attempt, req.user.id, payment);
+      return completeAttempt(tx, attempt, req.user.id, payment, gateway.key?.startsWith("rzp_live_") ? "live" : "test");
     });
     res.json({ id: result });
   });

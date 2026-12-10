@@ -13,7 +13,9 @@ export function orderRoutes(app, db) {
           ? "i.owner_id=$1"
           : "o.user_id=$1";
     const data = await db.query(
-      `SELECT o.id,o.created_at,o.status,
+      `SELECT o.id,o.created_at,o.status,o.demo_method,
+      COALESCE(o.payment_mode, CASE WHEN left(o.payment_id,9)='demo_pay_' THEN 'demo'
+        WHEN left(o.payment_id,3)='pi_' THEN 'stripe-test' ELSE 'razorpay' END) AS payment_mode,
       SUM(i.price::bigint*i.quantity)::text AS total,
       json_agg(json_build_object('name',i.name,'image',i.image,'quantity',i.quantity,'price',i.price) ORDER BY i.name) AS items
       FROM orders o JOIN order_items i ON o.id=i.order_id WHERE ` +

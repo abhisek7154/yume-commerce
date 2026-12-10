@@ -3,7 +3,7 @@
 **Yume — Role-Based E-Commerce Platform**  
 *Where dreams meet everyday essentials.*
 
-Yume is a Japanese-inspired design shop with separate buyer, seller and administrator workflows. The storefront pairs an ivory and lavender palette with original interior and product imagery. Its four-petal logo opens on hover and keyboard focus. Motion follows the visitor’s reduced-motion preference.
+Yume is a Japanese-inspired design shop with separate buyer, seller and administrator workflows. The storefront pairs an ivory and lavender palette with original interior and product imagery. The room photograph links to the chair and pendant pictured. The four-petal mark makes one turn on hover, keyboard focus or touch, then settles back into place. Motion follows the visitor’s reduced-motion preference.
 
 ![Yume storefront with the slow living edit and product collection](docs/shop-desktop.png)
 
@@ -14,7 +14,7 @@ Yume is a Japanese-inspired design shop with separate buyer, seller and administ
 | [GitHub repository](https://github.com/abhisek7154/yume-commerce) | Application, source assets, tests and milestone history |
 | [Feature pull request](https://github.com/abhisek7154/yume-commerce/pull/1) | Implementation and review history |
 | Vercel frontend | [Live storefront](https://frontend-five-lemon-70.vercel.app/) connected to the Render API. |
-| Render API | [Live API health](https://yume-commerce-api.onrender.com/api/health). The public demo uses a clearly labelled simulated checkout and collects no payment. |
+| Render API | [Live API health](https://yume-commerce-api.onrender.com/api/health). The deployed API reports its current checkout mode at [/api/settings](https://yume-commerce-api.onrender.com/api/settings). Stripe test and simulated orders collect no money. |
 | [Implementation report](docs/implementation-report.md) | Feature details, verification, challenges and limitations |
 
 ## Run locally
@@ -53,7 +53,7 @@ The local database runs through PGlite. On Render the API uses managed PostgreSQ
 | Catalog | The API combines keyword, category, minimum and maximum price, and sort order. The responsive grid opens product details and supports wishlist and bag actions. |
 | Inventory | Sellers manage their own products. Admins manage the entire catalog. New images upload directly from the browser to Cloudinary. The API checks the upload receipt and stores the URL. |
 | Wishlist and bag | Both persist per account. Buyers can adjust quantities, remove pieces and see their bag count across pages. |
-| Checkout | The API prices orders server-side and records them transactionally. The public deployment uses an explicitly enabled simulated checkout with UPI/card/net-banking choices; it creates clearly labelled no-charge demo orders without contacting a provider or collecting payment details. Stripe test and Razorpay test/live integrations are available when configured. |
+| Checkout | The API prices orders server-side and records them transactionally. The deployed payment mode comes from the API. Stripe test checkout uses a hosted payment page. When demo checkout is enabled, the selected UPI, card or net-banking method is saved with the no-charge order. Order history identifies demo, test and provider payments. |
 | Dashboards | Buyers see their purchases. Sellers see the lines they supplied. Admins view sales totals, manage accounts and update order fulfillment. |
 | Hosting and verification | Vercel builds the frontend workspace. Render service and database definitions are in the root Blueprint. See the deployment table for live status. |
 
@@ -72,7 +72,7 @@ The local database runs through PGlite. On Render the API uses managed PostgreSQ
 | `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | Cloudinary environment for signed uploads |
 | `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` | Keep these server-only. Use an `rzp_test_` key ID for testing or `rzp_live_` for real payments. Enable automatic capture in Razorpay. |
 | `STRIPE_SECRET_KEY` | Keep this server-only. An `sk_test_` key enables Stripe hosted test checkout. When configured, Stripe test mode is preferred over Razorpay; no live Stripe key is accepted. |
-| `VITE_API_BASE` | Set to the live Render HTTPS origin followed by `/api` in Vercel. Local development defaults to `/api`. |
+| `VITE_API_BASE` | Optional API override. The default `/api` is proxied by Vite locally and by Vercel to the Render service in production. |
 
 Demo accounts are created for local development only. If upgrading a database that already contains demo accounts, the first private startup disables those accounts and revokes their sessions. Store the private admin credentials and payment secrets in the hosting provider's secret environment settings, not in source control or `VITE_` variables.
 
@@ -80,7 +80,7 @@ Demo accounts are created for local development only. If upgrading a database th
 
 1. In Render, create a Blueprint from this repository and its root [render.yaml](render.yaml). It provisions a free web service and a PostgreSQL database in Singapore with demo accounts disabled. Set `ADMIN_EMAIL`, `ADMIN_PASSWORD`, and `FRONTEND_ORIGIN`, and configure Cloudinary in Render's private environment settings. For Stripe test checkout, add an `sk_test_` value to `STRIPE_SECRET_KEY`; for Razorpay, use test credentials. To enable the no-charge simulation instead, set `DEMO_PAYMENTS=true`. Use Stripe's [test card numbers](https://docs.stripe.com/testing) only in test mode; test transactions do not move real funds.
 2. Check `/api/health` on the assigned Render URL. A healthy database returns `{"status":"ok"}`.
-3. In Vercel, import the repository with root directory `frontend`, preset Vite, build command `npm run build` and output directory `dist`. Set `VITE_API_BASE` to the Render URL including `/api`, then redeploy.
+3. In Vercel, import the repository with root directory `frontend`, preset Vite, build command `npm run build` and output directory `dist`. The checked-in Vercel rewrite forwards `/api/*` to the Yume Render service. For a different backend, change that rewrite or set `VITE_API_BASE` and redeploy.
 4. Sign in with the private admin account at `/admin`. Public buyers can register, while seller accounts can be granted by the admin. Stripe test checkout redirects to Stripe-hosted checkout and finalizes an order only after Stripe confirms payment. Use test card details only.
 
 The free Render plan has service sleep and database lifetime limits. [Render free instance documentation](https://render.com/docs/free)

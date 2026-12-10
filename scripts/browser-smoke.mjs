@@ -50,7 +50,7 @@ try {
   assert.equal(await page.locator(".product").count(), 6);
   const petal = page.locator(".brand-link .crest i").first();
   assert.equal(
-    await petal.evaluate((el) => getComputedStyle(el).animationName),
+    await page.locator(".brand-link .crest").evaluate((el) => getComputedStyle(el).animationName),
     "petal-arrive",
   );
   await page.locator(".brand-link").hover();
@@ -59,12 +59,13 @@ try {
       getComputedStyle(document.querySelector(".brand-link .crest i"))
         .animationName === "petal-spin-join",
   );
-  await page.waitForTimeout(1100);
-  assert.equal(
-    await petal.evaluate((el) => getComputedStyle(el).translate),
-    "0px",
-  );
   await page.mouse.move(0, 0);
+  await page.waitForFunction(() => !document.querySelector(".brand-link").classList.contains("turning"));
+  assert.equal(await petal.evaluate(el => getComputedStyle(el).animationName), "none");
+  await page.getByRole("link", {name:"Yume home"}).focus();
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Shift+Tab");
+  await page.waitForFunction(() => document.querySelector(".brand-link").classList.contains("turning"));
   await page.evaluate(() =>
     Promise.all(
       document.getAnimations().map((a) => a.finished.catch(() => {})),
@@ -83,6 +84,15 @@ try {
   );
   if (capture) await page.screenshot({ path: screenshot("shop-mobile") });
   await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.route("**/api/catalog?**", route => route.fulfill({status:503,body:"Waking up"}));
+  await page.getByRole("button", {name:"Lighting",exact:true}).click();
+  await page.getByRole("button", {name:"Reconnect"}).waitFor();
+  assert.equal(await page.locator(".product").count(),2);
+  assert.equal(await page.locator(".product .quick-add").first().isDisabled(),true);
+  await page.unroute("**/api/catalog?**");
+  await page.getByRole("button",{name:"Reconnect"}).click();
+  await page.locator(".preview-note").waitFor({state:"hidden"});
+  assert.equal(await page.locator(".product .quick-add").first().isEnabled(),true);
   await page.getByRole("button", { name: "Lighting", exact: true }).click();
   await page.waitForFunction(
     () => document.querySelectorAll(".product").length === 2,
@@ -186,6 +196,7 @@ try {
     .getByText(/no money was collected/i)
     .waitFor();
   await page.getByRole("button", { name: "Shopping bag, 0 items" }).waitFor();
+  await page.getByText("Demo order · no charge · Card").waitFor();
   await page.getByRole("button", { name: "Your account", exact: true }).click();
   await page.getByRole("button", { name: "Sign out", exact: true }).click();
   await page
@@ -209,6 +220,12 @@ try {
     0,
   );
   await page.locator(".toast").waitFor({ state: "hidden" });
+  await page.getByRole("button", {name:"Orders",exact:true}).click();
+  await page.locator(".order").first().waitFor();
+  await page.getByRole("combobox",{name:/Order status/}).first().selectOption("Shipped");
+  await page.getByText("Order updated",{exact:true}).waitFor();
+  await page.getByRole("button", {name:"Products",exact:true}).click();
+  await page.locator(".inventory-row").first().waitFor();
   if (capture) await page.screenshot({ path: screenshot("studio") });
   await page.getByRole("button", { name: "Add product" }).click();
   await page.getByLabel("Product name").waitFor();

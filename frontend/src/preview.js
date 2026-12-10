@@ -1,13 +1,12 @@
 import pieces from "../../shared/collection.json";
 export const categories = [...new Set(pieces.map((p) => p.category))];
-export const isPreview = __CATALOG_PREVIEW__;
 
-// The Vercel frontend can be reviewed before its Render API has been connected.
+// These bundled pieces are for browsing until live inventory is available.
 export function previewCatalog(search) {
   const q = new URLSearchParams(search);
   const keyword = (q.get("q") || "").toLowerCase();
   const products = pieces
-    .map((p) => ({ ...p, id: p.image }))
+    .map((p) => ({ ...p, id: p.image, preview: true }))
     .filter(
       (p) =>
         (!q.get("category") || p.category === q.get("category")) &&

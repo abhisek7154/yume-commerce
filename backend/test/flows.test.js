@@ -441,7 +441,7 @@ test("Demo checkout creates a no-charge order once and clears only purchased car
     const completed = await call("/checkout/demo/complete", {
       token: session.token,
       method: "POST",
-      body: { order_id: checkout.order_id },
+      body: { order_id: checkout.order_id, method: "card" },
     });
     const repeated = await call("/checkout/demo/complete", {
       token: session.token,
@@ -450,7 +450,10 @@ test("Demo checkout creates a no-charge order once and clears only purchased car
     });
     assert.equal(completed.demo, true);
     assert.equal(repeated.id, completed.id);
-    assert.equal((await call("/orders", { token: session.token })).length, 1);
+    const orders = await call("/orders", { token: session.token });
+    assert.equal(orders.length, 1);
+    assert.equal(orders[0].payment_mode, "demo");
+    assert.equal(orders[0].demo_method, "card");
     assert.deepEqual((await call("/bag", { token: session.token })).cart, []);
   } finally {
     if (demoServer)

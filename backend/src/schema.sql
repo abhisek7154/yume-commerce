@@ -34,6 +34,8 @@ CREATE TABLE IF NOT EXISTS order_items (
   name text NOT NULL, image text NOT NULL, price integer NOT NULL, quantity integer NOT NULL,
   PRIMARY KEY (order_id, product_id)
 );
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS payment_mode text CHECK (payment_mode IN ('demo','stripe-test','test','live','razorpay'));
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS demo_method text CHECK (demo_method IN ('upi','card','netbanking'));
 CREATE INDEX IF NOT EXISTS order_items_owner ON order_items(owner_id);
 CREATE INDEX IF NOT EXISTS orders_buyer ON orders(user_id);
 CREATE TABLE IF NOT EXISTS installation (key text PRIMARY KEY);

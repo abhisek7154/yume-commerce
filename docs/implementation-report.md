@@ -13,7 +13,7 @@ Yume is a Japanese-inspired shop for furniture, lighting and everyday objects. T
 | Wishlist and bag | Both are private database records. The bag tracks quantities from 1 to 99. Removing the last unit deletes the line. The first add or save resumes after sign-in. | Browser checks save a piece, add another to the bag, change its quantity and reload. |
 | Checkout | The server prices and snapshots the bag. Stripe test mode uses hosted Checkout Sessions and confirms payment status server-side. Razorpay test/live mode verifies callback signatures and captured payment details. Demo mode presents simulated UPI/card/net-banking choices, then creates a no-charge order without contacting a provider or collecting payment details. | Offline gateway tests cover provider session creation, unpaid-session rejection, repeated callbacks, verified order creation and cart clearing, alongside the simulated checkout path. |
 | Order operations | An order records immutable product details. Sellers see totals for their own lines. Admins see overall sales, orders, inventory and account counts, and can update fulfillment status. | A mixed-seller order test checks seller totals, admin totals and the buyer’s updated status. |
-| Hosting | The Vite workspace builds from `frontend/`. A Render Blueprint defines an Express service and managed PostgreSQL database. The Vercel build supports browsing before the Render URL is set. | Current hosting links and verification status are recorded in the [README](../README.md). |
+| Hosting | The Vite workspace builds from `frontend/`. A Render Blueprint defines an Express service and managed PostgreSQL database. Vercel proxies same-origin API requests to Render. The bundled collection provides a browsing preview during a slow start or outage. Shopping actions use live product IDs. | Current hosting links and verification status are recorded in the [README](../README.md). |
 
 ## Engineering decisions
 
@@ -27,7 +27,7 @@ A product can be removed after purchase. Soft deletion removes it from shopping 
 
 ## Scope and remaining work
 
-- Cloudinary uploads require provider settings. The current public deployment has simulated checkout enabled; it records demo orders but does not contact a payment provider or collect money. Stripe and Razorpay modes require provider credentials.
+- Cloudinary uploads require provider settings. The public API reported Stripe test mode on 10 December 2026. The optional simulated checkout stores the selected method on the order. Provider-backed checkout depends on the corresponding merchant credentials.
 - A received payment callback can be retried in the same browser tab. Recovery after a lost browser callback would require a webhook or a reconciliation job.
 - The shop uses INR with delivery included. It does not model stock, refunds, shipping addresses or carrier integration.
 - The Render configuration disables demo accounts and provisions one private administrator from server-side environment variables. Existing demo users are disabled on private startup.

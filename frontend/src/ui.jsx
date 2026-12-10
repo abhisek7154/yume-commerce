@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { X, Heart, Plus, ShoppingBag, Minus, Trash2 } from "lucide-react";
 import { money } from "./api.js";
 
@@ -13,6 +13,38 @@ export function Brand() {
       </span>
       yume<span className="brand-dot">.</span>
     </span>
+  );
+}
+export function HomeBrand({ onHome }) {
+  const [turning, setTurning] = useState(false);
+  function turn() {
+    if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches)
+      setTurning(true);
+  }
+  return (
+    <a
+      className={turning ? "brand-link turning" : "brand-link"}
+      href="#shop"
+      aria-label="Yume home"
+      onPointerEnter={(e) => {
+        if (e.pointerType === "mouse") turn();
+      }}
+      onPointerDown={(e) => {
+        if (e.pointerType !== "mouse") turn();
+      }}
+      onFocus={(e) => {
+        if (e.currentTarget.matches(":focus-visible")) turn();
+      }}
+      onAnimationEnd={(e) => {
+        if (e.animationName === "petal-spin-join") setTurning(false);
+      }}
+      onClick={(e) => {
+        e.preventDefault();
+        onHome();
+      }}
+    >
+      <Brand />
+    </a>
   );
 }
 export function IconButton({ label, children, ...props }) {
@@ -99,6 +131,7 @@ export function ProductCard({ p, saved, save, inspect, add }) {
             (saved ? "Remove from" : "Add to") + " wishlist: " + p.name
           }
           aria-pressed={saved}
+          disabled={p.preview}
           onClick={() => save(p)}
         >
           <Heart size={17} />
@@ -116,6 +149,7 @@ export function ProductCard({ p, saved, save, inspect, add }) {
           <b>{money(p.price)}</b>
           <button
             className="quick-add"
+            disabled={p.preview}
             aria-label={"Add " + p.name + " to bag"}
             onClick={() => add(p)}
           >
@@ -215,7 +249,7 @@ export function Bag({
                   ? "Checkout unavailable"
                   : paymentMode === "stripe-test"
                     ? "Continue to Stripe test checkout"
-                      : "Checkout"}
+                    : "Checkout"}
         </button>
         <small>
           {paymentMode === "demo"

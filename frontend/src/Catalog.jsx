@@ -10,7 +10,7 @@ import {
 import { api } from "./api.js";
 import { Empty, ProductCard, Modal, IconButton } from "./ui.jsx";
 
-import { categories, isPreview } from "./preview.js";
+import { categories, previewCatalog } from "./preview.js";
 export { categories };
 export function Catalog({
   saved,
@@ -27,7 +27,7 @@ export function Catalog({
     [filters, setFilters] = useState(false),
     [draft, setDraft] = useState(prices);
   const [products, setProducts] = useState(null),
-    [error, setError] = useState(""),
+    [preview, setPreview] = useState(false),
     [revision, setRevision] = useState(0);
   const section = useRef(null),
     search = useRef(null);
@@ -52,29 +52,41 @@ export function Catalog({
   }, [selection]);
   useEffect(() => {
     const controller = new AbortController();
+    const params = new URLSearchParams({
+      category,
+      q: query.trim(),
+      sort,
+      ...prices,
+    });
+    const showPreview = () => {
+      if (!controller.signal.aborted) {
+        setProducts(previewCatalog(params).products);
+        setPreview(true);
+      }
+    };
+    const slow = setTimeout(showPreview, 1600);
     const timer = setTimeout(
       async () => {
         try {
-          const data = await api(
-            "/catalog?" +
-              new URLSearchParams({
-                category,
-                q: query.trim(),
-                sort,
-                ...prices,
-              }),
-            { signal: controller.signal },
-          );
-          setProducts(data.products);
-          setError("");
-        } catch (e) {
-          if (e.name !== "AbortError") setError(e.message);
+          const data = await api("/catalog?" + params, {
+            signal: controller.signal,
+          });
+          if (!Array.isArray(data.products)) throw new Error("Invalid catalog");
+          if (!controller.signal.aborted) {
+            setProducts(data.products);
+            setPreview(false);
+          }
+        } catch {
+          showPreview();
+        } finally {
+          clearTimeout(slow);
         }
       },
       query ? 160 : 0,
     );
     return () => {
       clearTimeout(timer);
+      clearTimeout(slow);
       controller.abort();
     };
   }, [category, query, sort, prices, revision]);
@@ -84,33 +96,36 @@ export function Catalog({
     setPrices({ min: "", max: "" });
     setSort("featured");
   };
-  async function chair() {
+  async function viewRoomPiece(name) {
+    const params = new URLSearchParams({ q: name });
     try {
-      const { products } = await api("/catalog?q=Frame%20Lounge%20Chair");
-      if (products[0]) inspect(products[0]);
+      const { products } = await api("/catalog?" + params, {
+        signal: AbortSignal.timeout(4500),
+      });
+      const piece = products.find((p) => p.name === name);
+      if (piece) inspect(piece);
       else scroll();
     } catch {
-      scroll();
+      const piece = previewCatalog(params).products[0];
+      if (piece) inspect(piece);
     }
   }
   return (
     <>
       <section className="hero shell" aria-labelledby="hero-title">
         <div className="hero-copy">
-          <div className="eyebrow">
-            <span className="rule" /> THE SLOW LIVING EDIT
-          </div>
+          <div className="eyebrow">A reading corner</div>
           <h1 id="hero-title">
-            The art of
+            Oak, linen
             <br />
-            <em>slow living.</em>
+            <em>&amp; paper.</em>
           </h1>
           <p>
-            Considered furniture, lighting and objects
-            <br className="desktop-break" /> for the spaces you call home.
+            Pull the chair up to the window. The oak frame holds two linen
+            cushions. Overhead, a paper shade softens the light.
           </p>
           <button className="primary" onClick={scroll}>
-            Shop the collection
+            Browse the pieces
           </button>
         </div>
         <div className="hero-photo">
@@ -120,12 +135,20 @@ export function Catalog({
             fetchPriority="high"
           />
           <button
-            className="hotspot"
+            className="hotspot chair-tag"
             aria-label="Explore the Frame Lounge Chair"
-            onClick={chair}
+            onClick={() => viewRoomPiece("Frame Lounge Chair")}
           >
             <Plus size={16} />
             <span>Frame Lounge Chair</span>
+          </button>
+          <button
+            className="hotspot lamp-tag"
+            aria-label="Explore the Halo Paper Pendant"
+            onClick={() => viewRoomPiece("Halo Paper Pendant")}
+          >
+            <Plus size={16} />
+            <span>Halo Paper Pendant</span>
           </button>
         </div>
       </section>
@@ -196,20 +219,18 @@ export function Catalog({
             </label>
           </div>
         </div>
-        {isPreview && (
-          <p className="preview-note">
-            Catalog preview · Accounts and checkout are awaiting the shop API.
+        {preview && (
+          <p className="preview-note" role="status">
+            Previewing the collection while we connect to the shop.{" "}
+            <button
+              className="text-btn"
+              onClick={() => setRevision((r) => r + 1)}
+            >
+              Reconnect
+            </button>
           </p>
         )}
-        {error ? (
-          <Empty
-            icon={SearchX}
-            title="The collection couldn’t load"
-            detail={error}
-            action="Try again"
-            go={() => setRevision((r) => r + 1)}
-          />
-        ) : products === null ? (
+        {products === null ? (
           <p className="loading">Loading the collection…</p>
         ) : products.length ? (
           <div className="product-grid">

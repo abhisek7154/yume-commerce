@@ -12,13 +12,21 @@ import { categories } from "./Catalog.jsx";
 import { Empty, IconButton, Modal } from "./ui.jsx";
 
 const roleNames = { admin: "Admin", sales: "Sales person", user: "Buyer" };
+const paymentLabels = {
+  demo: "Demo order · no charge",
+  "stripe-test": "Stripe test payment",
+  test: "Razorpay test payment",
+  live: "Paid with Razorpay",
+  razorpay: "Razorpay payment",
+};
+const methodLabels = { upi: "UPI", card: "Card", netbanking: "Net banking" };
 export function Orders({ rows, admin, update }) {
   if (!rows.length)
     return (
       <Empty
         icon={ClipboardList}
         title="No orders yet"
-        detail="Orders will appear here after a verified checkout."
+        detail="Completed checkouts appear here."
       />
     );
   return (
@@ -33,6 +41,10 @@ export function Orders({ rows, admin, update }) {
                   dateStyle: "long",
                 })}
               </h3>
+              <small>
+                {paymentLabels[o.payment_mode]}
+                {o.demo_method && " · " + methodLabels[o.demo_method]}
+              </small>
             </div>
             {admin ? (
               <select
@@ -249,7 +261,7 @@ export function Studio({
       {stats && (
         <div className="stats">
           {[
-            ["Total sales", money(stats.sales)],
+            ["Total order value", money(stats.sales)],
             ["Orders", stats.orders],
             ["Active products", stats.products],
             ["Active accounts", stats.accounts],

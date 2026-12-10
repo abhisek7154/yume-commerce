@@ -1,4 +1,3 @@
-import { isPreview, previewCatalog } from "./preview.js";
 const base = (import.meta.env.VITE_API_BASE || "/api").replace(/\/$/, "");
 export const money = (paise) =>
   new Intl.NumberFormat("en-IN", {
@@ -7,13 +6,6 @@ export const money = (paise) =>
     maximumFractionDigits: paise % 100 ? 2 : 0,
   }).format(paise / 100);
 export async function api(path, options = {}) {
-  if (isPreview) {
-    if (path.startsWith("/catalog?")) return previewCatalog(path.split("?")[1]);
-    if (path === "/settings") return { demoAccounts: false };
-    throw new Error(
-      "This storefront is in catalog preview. Accounts and checkout become available when the shop API is connected.",
-    );
-  }
   const token = sessionStorage.getItem("yume.token");
   const response = await fetch(base + path, {
     ...options,
