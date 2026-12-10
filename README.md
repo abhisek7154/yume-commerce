@@ -53,7 +53,7 @@ The local database runs through PGlite. On Render the API uses managed PostgreSQ
 | Catalog | The API combines keyword, category, minimum and maximum price, and sort order. The responsive grid opens product details and supports wishlist and bag actions. |
 | Inventory | Sellers can list paintings with a title, medium, dimensions, price and photograph. Configured Cloudinary installations use signed uploads. Otherwise the shop resizes the photograph and saves it with the listing in PostgreSQL. Admins manage the entire catalog. |
 | Wishlist and bag | Guests can add pieces, edit quantities and return to their bag on the same device. Signing in merges it with their account bag. Wishlists persist per account. |
-| Checkout | The API prices orders server-side and records them transactionally. The deployed payment mode comes from the API. Stripe test checkout uses a hosted payment page. When demo checkout is enabled, the selected UPI, card or net-banking method is saved with the no-charge order. Order history identifies demo, test and provider payments. |
+| Checkout and fulfillment | Buyers review the total and enter a delivery address before payment. Checkout records that address against the server-priced bag. Verified orders have a reference, payment mode and shipment history. Admins can record a carrier, tracking number, dispatch and delivery. |
 | Dashboards | Buyers see their purchases. Sellers see the lines they supplied. Admins view sales totals, manage accounts and update order fulfillment. |
 | Hosting and verification | Vercel builds the frontend workspace. Render service and database definitions are in the root Blueprint. See the deployment table for live status. |
 

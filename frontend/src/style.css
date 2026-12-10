@@ -340,14 +340,15 @@ main:focus {
 .hero-photo {
   position: relative;
   min-width: 0;
+  overflow: hidden;
+  aspect-ratio: 1.95;
 }
 .hero-photo > img {
-  width: 100%;
+  width: auto;
   height: 100%;
+  max-width: none;
   position: absolute;
-  inset: 0;
-  object-fit: cover;
-  object-position: 91% 51%;
+  inset: 0 0 auto auto;
 }
 .hotspot {
   position: absolute;
@@ -1149,8 +1150,8 @@ footer {
     font-size: 0.85rem;
     padding-inline: 12px;
   }
-  .hero-photo > img {
-    object-position: 86% 50%;
+  .hero-photo {
+    aspect-ratio: 1.5;
   }
   .hotspot {
     min-width: 34px;
@@ -1226,10 +1227,8 @@ footer {
     flex-direction: column-reverse;
   }
   .hero-photo {
-    height: 185px;
-  }
-  .hero-photo > img {
-    object-position: 88% 56%;
+    height: auto;
+    aspect-ratio: 1.68;
   }
   .hero-copy {
     min-height: 0;
@@ -1502,6 +1501,83 @@ footer {
   text-decoration: underline;
   text-underline-offset: 3px;
   white-space: nowrap;
+}
+.delivery-form {
+  margin-top: 28px;
+  border-top: 1px solid var(--line);
+  padding-top: 22px;
+}
+.delivery-form h2 {
+  font: 400 2rem var(--serif);
+}
+.delivery-form input:focus-visible,
+.shipment-form input:focus-visible {
+  outline: 2px solid #82718c;
+  outline-offset: 2px;
+}
+@media (min-width: 900px) {
+  .summary-box {
+    position: sticky;
+    top: 24px;
+    align-self: start;
+  }
+}
+.delivery-fields,
+.shipment-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.delivery-fields .street-field {
+  grid-column: 1 / -1;
+}
+.order-delivery {
+  border-top: 1px solid var(--line);
+  padding: 12px 0;
+}
+.order-delivery summary {
+  cursor: pointer;
+  width: fit-content;
+  font-weight: 500;
+}
+.order-delivery address,
+.order-delivery .form,
+.tracking-ref {
+  margin-top: 12px;
+}
+.order-delivery address {
+  font-style: normal;
+  line-height: 1.55;
+}
+.fulfillment {
+  list-style: none;
+  display: flex;
+  padding: 0;
+  margin: 16px 0 22px;
+}
+.fulfillment li {
+  flex: 1;
+  display: grid;
+  align-content: start;
+  gap: 3px;
+  border-top: 2px solid var(--line);
+  padding: 7px 4px 0 0;
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+.fulfillment li.reached {
+  border-color: #806d8c;
+  color: var(--ink);
+}
+.fulfillment small {
+  font-size: 0.74rem;
+  color: var(--muted);
+}
+@media (max-width: 480px) {
+  .delivery-fields,
+  .shipment-form {
+    grid-template-columns: 1fr;
+  }
 }
 @media (prefers-reduced-motion: no-preference) {
   :where(button, .brand-link) {

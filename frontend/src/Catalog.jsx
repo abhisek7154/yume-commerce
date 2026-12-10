@@ -131,6 +131,8 @@ export function Catalog({
         <div className="hero-photo">
           <img
             src="/images/still-room.webp"
+            width="2172"
+            height="724"
             alt="Sunlight falls across an oak lounge chair, a paper pendant and a small ceramic vase."
             fetchPriority="high"
           />

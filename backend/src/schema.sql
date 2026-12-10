@@ -47,3 +47,8 @@ CREATE TABLE IF NOT EXISTS guest_cart_imports (
   user_id uuid REFERENCES users(id), import_id uuid NOT NULL,
   PRIMARY KEY (user_id, import_id)
 );
+ALTER TABLE checkout_attempts ADD COLUMN IF NOT EXISTS delivery jsonb;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS carrier text NOT NULL DEFAULT '';
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS tracking_number text NOT NULL DEFAULT '';
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS shipped_at timestamptz;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS delivered_at timestamptz;

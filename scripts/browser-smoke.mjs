@@ -43,6 +43,25 @@ try {
     viewport: { width: 1440, height: 1000 },
   });
   const errors = [];
+  const fillDelivery = async () => {
+    for (const [label, value] of Object.entries({
+      "Contact number": "0000000000",
+      "Street address and apartment": "12 Sample Street",
+      "City or town": "Test City",
+      "State or region": "Test State",
+      "Postal code": "110001",
+    }))
+      await page.getByLabel(label, { exact: true }).fill(value);
+  };
+  const verifyHero = async () => {
+    const ratio = await page.locator(".hero-photo img").evaluate((img) => {
+      const box = img.getBoundingClientRect();
+      return Math.abs(
+        box.width / box.height - img.naturalWidth / img.naturalHeight,
+      );
+    });
+    assert.ok(ratio < 0.01, "Hero photo preserves its natural proportions");
+  };
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto(origin);
   await page.locator(".product").first().waitFor();
@@ -50,7 +69,9 @@ try {
   assert.equal(await page.locator(".product").count(), 6);
   const petal = page.locator(".brand-link .crest i").first();
   assert.equal(
-    await page.locator(".brand-link .crest").evaluate((el) => getComputedStyle(el).animationName),
+    await page
+      .locator(".brand-link .crest")
+      .evaluate((el) => getComputedStyle(el).animationName),
     "petal-arrive",
   );
   await page.locator(".brand-link").hover();
@@ -60,12 +81,19 @@ try {
         .animationName === "petal-spin-join",
   );
   await page.mouse.move(0, 0);
-  await page.waitForFunction(() => !document.querySelector(".brand-link").classList.contains("turning"));
-  assert.equal(await petal.evaluate(el => getComputedStyle(el).animationName), "none");
-  await page.getByRole("link", {name:"Yume home"}).focus();
+  await page.waitForFunction(
+    () => !document.querySelector(".brand-link").classList.contains("turning"),
+  );
+  assert.equal(
+    await petal.evaluate((el) => getComputedStyle(el).animationName),
+    "none",
+  );
+  await page.getByRole("link", { name: "Yume home" }).focus();
   await page.keyboard.press("Tab");
   await page.keyboard.press("Shift+Tab");
-  await page.waitForFunction(() => document.querySelector(".brand-link").classList.contains("turning"));
+  await page.waitForFunction(() =>
+    document.querySelector(".brand-link").classList.contains("turning"),
+  );
   await page.evaluate(() =>
     Promise.all(
       document.getAnimations().map((a) => a.finished.catch(() => {})),
@@ -77,22 +105,32 @@ try {
     "none",
   );
   if (capture) await page.screenshot({ path: screenshot("shop-desktop") });
+  await verifyHero();
   await page.setViewportSize({ width: 390, height: 844 });
+  await verifyHero();
   assert.equal(
     await page.evaluate(() => document.documentElement.scrollWidth),
     390,
   );
   if (capture) await page.screenshot({ path: screenshot("shop-mobile") });
   await page.setViewportSize({ width: 1440, height: 1000 });
-  await page.route("**/api/catalog?**", route => route.fulfill({status:503,body:"Waking up"}));
-  await page.getByRole("button", {name:"Lighting",exact:true}).click();
-  await page.getByRole("button", {name:"Reconnect"}).waitFor();
-  assert.equal(await page.locator(".product").count(),2);
-  assert.equal(await page.locator(".product .quick-add").first().isDisabled(),true);
+  await page.route("**/api/catalog?**", (route) =>
+    route.fulfill({ status: 503, body: "Waking up" }),
+  );
+  await page.getByRole("button", { name: "Lighting", exact: true }).click();
+  await page.getByRole("button", { name: "Reconnect" }).waitFor();
+  assert.equal(await page.locator(".product").count(), 2);
+  assert.equal(
+    await page.locator(".product .quick-add").first().isDisabled(),
+    true,
+  );
   await page.unroute("**/api/catalog?**");
-  await page.getByRole("button",{name:"Reconnect"}).click();
-  await page.locator(".preview-note").waitFor({state:"hidden"});
-  assert.equal(await page.locator(".product .quick-add").first().isEnabled(),true);
+  await page.getByRole("button", { name: "Reconnect" }).click();
+  await page.locator(".preview-note").waitFor({ state: "hidden" });
+  assert.equal(
+    await page.locator(".product .quick-add").first().isEnabled(),
+    true,
+  );
   await page.getByRole("button", { name: "Lighting", exact: true }).click();
   await page.waitForFunction(
     () => document.querySelectorAll(".product").length === 2,
@@ -172,8 +210,12 @@ try {
   );
   await page.reload();
   await page.getByRole("button", { name: "Shopping bag, 2 items" }).waitFor();
+  await fillDelivery();
   await page
-    .getByRole("button", { name: "Continue to Stripe test checkout", exact: true })
+    .getByRole("button", {
+      name: "Continue to Stripe test checkout",
+      exact: true,
+    })
     .click();
   await page
     .locator(".toast")
@@ -187,6 +229,7 @@ try {
   await page
     .getByRole("button", { name: "Continue to demo payment", exact: true })
     .waitFor();
+  await fillDelivery();
   await page
     .getByRole("button", { name: "Continue to demo payment", exact: true })
     .click();
@@ -202,6 +245,8 @@ try {
     .waitFor();
   await page.getByRole("button", { name: "Shopping bag, 0 items" }).waitFor();
   await page.getByText("Demo order · no charge · Card").waitFor();
+  await page.getByText("Delivery details", { exact: true }).click();
+  await page.getByText("12 Sample Street", { exact: false }).waitFor();
   await page.getByRole("button", { name: "Your account", exact: true }).click();
   await page.getByRole("button", { name: "Sign out", exact: true }).click();
   await page
@@ -214,7 +259,9 @@ try {
     .getByRole("button", { name: "Sign in", exact: true })
     .last()
     .click();
-  await page.getByRole("button", { name: "Your account", exact: true }).waitFor();
+  await page
+    .getByRole("button", { name: "Your account", exact: true })
+    .waitFor();
   await page.goto(origin + "/admin");
   await page.locator(".inventory-row").first().waitFor();
   assert.equal(
@@ -225,11 +272,14 @@ try {
     0,
   );
   await page.locator(".toast").waitFor({ state: "hidden" });
-  await page.getByRole("button", {name:"Orders",exact:true}).click();
+  await page.getByRole("button", { name: "Orders", exact: true }).click();
   await page.locator(".order").first().waitFor();
-  await page.getByRole("combobox",{name:/Order status/}).first().selectOption("Shipped");
-  await page.getByText("Order updated",{exact:true}).waitFor();
-  await page.getByRole("button", {name:"Products",exact:true}).click();
+  await page
+    .getByRole("combobox", { name: /Order status/ })
+    .first()
+    .selectOption("Shipped");
+  await page.getByText("Order updated", { exact: true }).waitFor();
+  await page.getByRole("button", { name: "Products", exact: true }).click();
   await page.locator(".inventory-row").first().waitFor();
   if (capture) await page.screenshot({ path: screenshot("studio") });
   await page.getByRole("button", { name: "Add product" }).click();
@@ -237,10 +287,16 @@ try {
   await page.getByLabel("Price (₹)").fill("1500");
   await page.getByLabel("Medium", { exact: true }).fill("Ink on paper");
   await page.getByLabel("Dimensions (optional)").fill("20 × 30 cm");
-  await page.getByLabel("Description").fill("A test listing in the temporary shop.");
-  await page.locator('input[type="file"]').setInputFiles(root + "/public/images/halo.webp");
-  await page.getByRole("button", {name:"Save product"}).click();
-  const painting = page.locator(".inventory-row").filter({hasText:"Gallery flow study"});
+  await page
+    .getByLabel("Description")
+    .fill("A test listing in the temporary shop.");
+  await page
+    .locator('input[type="file"]')
+    .setInputFiles(root + "/public/images/halo.webp");
+  await page.getByRole("button", { name: "Save product" }).click();
+  const painting = page
+    .locator(".inventory-row")
+    .filter({ hasText: "Gallery flow study" });
   await painting.waitFor();
   await painting.locator("img").evaluate((image) => image.decode());
   await page.getByRole("button", { name: "Accounts", exact: true }).click();

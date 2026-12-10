@@ -156,6 +156,7 @@ export function ProductCard({ p, saved, save, inspect, add }) {
           <b>{money(p.price)}</b>
           <button
             className="quick-add"
+            data-feedback="add"
             disabled={p.preview}
             aria-label={"Add " + p.name + " to bag"}
             onClick={() => add(p)}
@@ -176,6 +177,7 @@ export function Bag({
   retry,
   paymentMode,
   guest,
+  user,
 }) {
   const total = bag.reduce((s, p) => s + p.quantity * p.price, 0);
   if (!bag.length && !retry)
@@ -227,6 +229,14 @@ export function Bag({
             </div>
           </div>
         ))}
+        {user && !retry && (
+          <DeliveryForm
+            key={user.id}
+            user={user}
+            checkout={checkout}
+            working={working}
+          />
+        )}
       </div>
       <aside className="summary-box">
         <h2>Order summary</h2>
@@ -244,10 +254,13 @@ export function Bag({
         </div>
         <button
           className="primary full"
+          data-feedback="checkout"
           disabled={
             working || (paymentMode === "unavailable" && !retry && !guest)
           }
-          onClick={checkout}
+          type={user && !retry ? "submit" : "button"}
+          form={user && !retry ? "delivery-form" : undefined}
+          onClick={user && !retry ? undefined : () => checkout()}
         >
           {working
             ? "Please wait…"
@@ -276,5 +289,80 @@ export function Bag({
         </small>
       </aside>
     </div>
+  );
+}
+
+function DeliveryForm({ user, checkout, working }) {
+  const key = "yume.delivery." + user.id;
+  const [delivery, setDelivery] = useState(() => {
+    try {
+      return (
+        JSON.parse(sessionStorage.getItem(key)) || {
+          name: user.name,
+          country: "India",
+        }
+      );
+    } catch {
+      return { name: user.name, country: "India" };
+    }
+  });
+  const fields = [
+    ["name", "Recipient name", "name", 100],
+    ["phone", "Contact number", "tel", 30],
+    ["street", "Street address and apartment", "street-address", 200],
+    ["city", "City or town", "address-level2", 100],
+    ["region", "State or region", "address-level1", 100],
+    ["postalCode", "Postal code", "postal-code", 20],
+    ["country", "Country", "country-name", 80],
+  ];
+  return (
+    <form
+      id="delivery-form"
+      className="form delivery-form"
+      onSubmit={(e) => {
+        e.preventDefault();
+        checkout(delivery);
+      }}
+    >
+      <h2>Delivery address</h2>
+      <div className="delivery-fields">
+        {fields.map(([id, label, autoComplete, maxLength]) => (
+          <label
+            key={id}
+            className={id === "street" ? "street-field" : undefined}
+          >
+            {label}
+            <input
+              required
+              name={id}
+              autoComplete={autoComplete}
+              type={id === "phone" ? "tel" : "text"}
+              maxLength={maxLength}
+              disabled={working}
+              value={delivery[id] || ""}
+              pattern={
+                id === "postalCode" &&
+                delivery.country?.trim().toLowerCase() === "india"
+                  ? "[1-9][0-9]{5}"
+                  : undefined
+              }
+              title={
+                id === "postalCode" &&
+                delivery.country?.trim().toLowerCase() === "india"
+                  ? "Enter a six-digit Indian PIN code"
+                  : undefined
+              }
+              onChange={(e) => {
+                const next = { ...delivery, [id]: e.target.value };
+                setDelivery(next);
+                try {
+                  sessionStorage.setItem(key, JSON.stringify(next));
+                } catch {}
+              }}
+            />
+          </label>
+        ))}
+      </div>
+    </form>
   );
 }

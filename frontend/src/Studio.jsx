@@ -20,6 +20,12 @@ const paymentLabels = {
   razorpay: "Razorpay payment",
 };
 const methodLabels = { upi: "UPI", card: "Card", netbanking: "Net banking" };
+const stages = ["Processing", "Shipped", "Delivered"];
+const shortDate = (date) =>
+  new Date(date).toLocaleDateString("en-IN", {
+    day: "numeric",
+    month: "short",
+  });
 export function Orders({ rows, admin, update }) {
   if (!rows.length)
     return (
@@ -52,14 +58,31 @@ export function Orders({ rows, admin, update }) {
                 value={o.status}
                 onChange={(e) => update(o, e.target.value)}
               >
-                {["Processing", "Shipped", "Delivered"].map((s) => (
-                  <option key={s}>{s}</option>
+                {stages.map((s, i) => (
+                  <option key={s} disabled={i < stages.indexOf(o.status)}>
+                    {s}
+                  </option>
                 ))}
               </select>
             ) : (
               <span className="status">{o.status}</span>
             )}
           </div>
+          <ol className="fulfillment" aria-label="Order progress">
+            {stages.map((stage, i) => {
+              const date = [o.created_at, o.shipped_at, o.delivered_at][i];
+              return (
+                <li
+                  key={stage}
+                  className={i <= stages.indexOf(o.status) ? "reached" : ""}
+                  aria-current={stage === o.status ? "step" : undefined}
+                >
+                  {stage}
+                  {date && <small>{shortDate(date)}</small>}
+                </li>
+              );
+            })}
+          </ol>
           {o.items.map((p, i) => (
             <div className="order-item" key={i}>
               <img src={imageSource(p.image)} alt="" />
@@ -74,6 +97,62 @@ export function Orders({ rows, admin, update }) {
             <span>Order total</span>
             <b>{money(o.total)}</b>
           </div>
+          {o.delivery && (
+            <details className="order-delivery">
+              <summary>Delivery details</summary>
+              <address>
+                <strong>{o.delivery.name}</strong>
+                <br />
+                {o.delivery.street}
+                <br />
+                {o.delivery.city}, {o.delivery.region} {o.delivery.postalCode}
+                <br />
+                {o.delivery.country}
+                <br />
+                {o.delivery.phone}
+              </address>
+            </details>
+          )}
+          {(o.carrier || o.tracking_number) && (
+            <p className="tracking-ref">
+              Shipment ·{" "}
+              {[o.carrier, o.tracking_number].filter(Boolean).join(" · ")}
+            </p>
+          )}
+          {admin && (
+            <details className="order-delivery">
+              <summary>Edit shipment details</summary>
+              <form
+                className="form shipment-form"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const data = new FormData(e.currentTarget);
+                  update(o, o.status, {
+                    carrier: data.get("carrier"),
+                    trackingNumber: data.get("trackingNumber"),
+                  });
+                }}
+              >
+                <label>
+                  Carrier
+                  <input
+                    name="carrier"
+                    defaultValue={o.carrier}
+                    maxLength={100}
+                  />
+                </label>
+                <label>
+                  Tracking number
+                  <input
+                    name="trackingNumber"
+                    defaultValue={o.tracking_number}
+                    maxLength={100}
+                  />
+                </label>
+                <button className="secondary">Save shipment</button>
+              </form>
+            </details>
+          )}
         </article>
       ))}
     </div>
@@ -337,10 +416,10 @@ export function Studio({
         <Orders
           rows={rows}
           admin={admin}
-          update={(o, status) =>
+          update={(o, status, tracking) =>
             mutate(
               "/orders/" + o.id,
-              { method: "PATCH", body: { status } },
+              { method: "PATCH", body: { status, ...tracking } },
               "Order updated",
             )
           }

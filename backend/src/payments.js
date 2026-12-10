@@ -1,7 +1,7 @@
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { guard } from "./auth.js";
 import { one } from "./db.js";
-import { requireValue } from "./http.js";
+import { field, requireValue } from "./http.js";
 
 export function paymentMode(settings) {
   if (settings.demoPayments) return "demo";
@@ -17,8 +17,7 @@ export function paymentMode(settings) {
 
 export function razorpay(settings) {
   const mode = paymentMode(settings);
-  const configured =
-    mode === "test" || mode === "live";
+  const configured = mode === "test" || mode === "live";
   async function request(path, body) {
     requireValue(
       configured,
@@ -92,10 +91,7 @@ export function razorpay(settings) {
     form.set("metadata[attempt_id]", attemptId);
     form.set("metadata[user_id]", userId);
     items.forEach((item, index) => {
-      form.set(
-        `line_items[${index}][price_data][currency]`,
-        "inr",
-      );
+      form.set(`line_items[${index}][price_data][currency]`, "inr");
       form.set(
         `line_items[${index}][price_data][unit_amount]`,
         String(item.price),
@@ -132,7 +128,14 @@ export function razorpay(settings) {
       stripeRequest("checkout/sessions/" + encodeURIComponent(id)),
   };
 }
-async function completeAttempt(tx, attempt, user, payment, mode, demoMethod = null) {
+async function completeAttempt(
+  tx,
+  attempt,
+  user,
+  payment,
+  mode,
+  demoMethod = null,
+) {
   const previous = await one(
     tx,
     "SELECT id,payment_id FROM orders WHERE attempt_id=$1",
@@ -185,6 +188,35 @@ async function completeAttempt(tx, attempt, user, payment, mode, demoMethod = nu
 export function paymentRoutes(app, db, gateway) {
   app.post("/api/checkout", guard(), async (req, res) => {
     const user = req.user.id;
+    const address = req.body?.delivery;
+    requireValue(
+      address && typeof address === "object",
+      400,
+      "Enter a delivery address before checkout.",
+    );
+    const delivery = {};
+    for (const [key, limit] of Object.entries({
+      name: 100,
+      phone: 30,
+      street: 200,
+      city: 100,
+      region: 100,
+      postalCode: 20,
+      country: 80,
+    }))
+      delivery[key] = field(address, key, limit);
+    requireValue(
+      /^[+\d\s().-]+$/.test(delivery.phone) &&
+        /^\d{7,15}$/.test(delivery.phone.replace(/\D/g, "")),
+      400,
+      "Enter a valid delivery phone number.",
+    );
+    if (delivery.country.toLowerCase() === "india")
+      requireValue(
+        /^[1-9]\d{5}$/.test(delivery.postalCode),
+        400,
+        "Enter a six-digit Indian PIN code.",
+      );
     const attempt = await db.transaction(async (tx) => {
       await tx.query("SELECT id FROM users WHERE id=$1 FOR UPDATE", [user]);
       const items = (
@@ -195,6 +227,12 @@ export function paymentRoutes(app, db, gateway) {
       ).rows;
       requireValue(items.length, 400, "Add a piece to your bag first.");
       const amount = items.reduce((sum, i) => sum + i.price * i.quantity, 0);
+      requireValue(
+        req.body.expectedAmount === undefined ||
+          req.body.expectedAmount === amount,
+        409,
+        "Your bag total has changed. Review the updated total before paying.",
+      );
       requireValue(
         Number.isSafeInteger(amount) && amount <= 100000000,
         400,
@@ -209,8 +247,8 @@ export function paymentRoutes(app, db, gateway) {
             : "razorpay";
       const existing = await one(
         tx,
-        "SELECT a.* FROM checkout_attempts a LEFT JOIN orders o ON o.attempt_id=a.id WHERE a.user_id=$1 AND a.items=$2::jsonb AND o.id IS NULL AND (CASE WHEN left(a.provider_order,11)='demo_order_' THEN 'demo' WHEN left(a.provider_order,8)='cs_test_' THEN 'stripe-test' ELSE 'razorpay' END)=$3 AND a.created_at>now()-interval '15 minutes' ORDER BY a.created_at DESC LIMIT 1",
-        [user, snapshot, provider],
+        "SELECT a.* FROM checkout_attempts a LEFT JOIN orders o ON o.attempt_id=a.id WHERE a.user_id=$1 AND a.items=$2::jsonb AND o.id IS NULL AND (CASE WHEN left(a.provider_order,11)='demo_order_' THEN 'demo' WHEN left(a.provider_order,8)='cs_test_' THEN 'stripe-test' ELSE 'razorpay' END)=$3 AND a.delivery=$4::jsonb AND a.created_at>now()-interval '15 minutes' ORDER BY a.created_at DESC LIMIT 1",
+        [user, snapshot, provider, JSON.stringify(delivery)],
       );
       if (existing) return existing;
       const id = randomUUID();
@@ -230,8 +268,8 @@ export function paymentRoutes(app, db, gateway) {
         );
       return one(
         tx,
-        "INSERT INTO checkout_attempts(id,user_id,provider_order,amount,items) VALUES($1,$2,$3,$4,$5::jsonb) RETURNING *",
-        [id, user, order.id, amount, snapshot],
+        "INSERT INTO checkout_attempts(id,user_id,provider_order,amount,items,delivery) VALUES($1,$2,$3,$4,$5::jsonb,$6::jsonb) RETURNING *",
+        [id, user, order.id, amount, snapshot, JSON.stringify(delivery)],
       );
     });
     if (gateway.mode === "stripe-test") {
@@ -272,7 +310,11 @@ export function paymentRoutes(app, db, gateway) {
     );
     const order = req.body.order_id;
     const method = req.body.method ?? null;
-    requireValue(method === null || ["upi","card","netbanking"].includes(method), 400, "Choose a simulated payment method.");
+    requireValue(
+      method === null || ["upi", "card", "netbanking"].includes(method),
+      400,
+      "Choose a simulated payment method.",
+    );
     requireValue(
       typeof order === "string" && /^demo_order_[a-f0-9]{32}$/.test(order),
       400,
@@ -397,7 +439,13 @@ export function paymentRoutes(app, db, gateway) {
         409,
         "Payment capture has not been confirmed. You can retry verification from your bag.",
       );
-      return completeAttempt(tx, attempt, req.user.id, payment, gateway.key?.startsWith("rzp_live_") ? "live" : "test");
+      return completeAttempt(
+        tx,
+        attempt,
+        req.user.id,
+        payment,
+        gateway.key?.startsWith("rzp_live_") ? "live" : "test",
+      );
     });
     res.json({ id: result });
   });

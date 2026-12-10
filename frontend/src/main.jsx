@@ -42,6 +42,15 @@ const route = () => {
     : "shop";
 };
 function App() {
+  const canVibrate =
+    typeof navigator.vibrate === "function" && navigator.maxTouchPoints > 0;
+  const [touchFeedback, setTouchFeedback] = useState(() => {
+    try {
+      return localStorage.getItem("yume.touchFeedback") !== "off";
+    } catch {
+      return true;
+    }
+  });
   const [page, setPage] = useState(route),
     [user, setUser] = useState(null),
     [ready, setReady] = useState(false),
@@ -128,6 +137,7 @@ function App() {
     return () => window.removeEventListener("storage", refreshGuest);
   }, [user]);
   useEffect(() => {
+    if (!canVibrate || !touchFeedback) return;
     const feedback = (e) => {
       const button = e.target.closest?.(
         "button:enabled, a[href], input[type=radio]",
@@ -136,12 +146,17 @@ function App() {
         e.pointerType === "touch" &&
         button &&
         !window.matchMedia("(prefers-reduced-motion: reduce)").matches
-      )
-        navigator.vibrate?.(9);
+      ) {
+        const kind = button.dataset.feedback;
+        if (kind !== "toggle")
+          navigator.vibrate(
+            kind === "checkout" ? [9, 32, 12] : kind === "add" ? 14 : 7,
+          );
+      }
     };
-    document.addEventListener("pointerup", feedback, { passive: true });
-    return () => document.removeEventListener("pointerup", feedback);
-  }, []);
+    document.addEventListener("click", feedback, { passive: true });
+    return () => document.removeEventListener("click", feedback);
+  }, [canVibrate, touchFeedback]);
   useEffect(() => {
     if (!categoryMenu) return;
     const click = (e) => {
@@ -264,6 +279,7 @@ function App() {
       }
     }
     sessionStorage.removeItem("yume.token");
+    sessionStorage.removeItem("yume.delivery." + user.id);
     setUser(null);
     setBag({ ...emptyBag, cart: readGuestCart().items });
     setPaymentError("");
@@ -274,18 +290,24 @@ function App() {
   async function verify(details) {
     sessionStorage.setItem(pendingKey, JSON.stringify(details));
     const isStripe = !!details.stripe_session_id;
-    await api(isStripe ? "/checkout/stripe/verify" : "/checkout/verify", {
-      method: "POST",
-      body: isStripe ? { session_id: details.stripe_session_id } : details,
-    });
+    const receipt = await api(
+      isStripe ? "/checkout/stripe/verify" : "/checkout/verify",
+      {
+        method: "POST",
+        body: isStripe ? { session_id: details.stripe_session_id } : details,
+      },
+    );
     sessionStorage.removeItem(pendingKey);
+    sessionStorage.removeItem("yume.delivery." + user.id);
     setBag(await api("/bag"));
     setPaymentError("");
     go("orders");
     notify(
       isStripe
-        ? "Stripe test payment verified. Your order has been saved."
-        : "Payment verified. Your order has been saved.",
+        ? "Stripe test payment verified. Order #" +
+            receipt.id.slice(0, 8).toUpperCase() +
+            " confirmed."
+        : "Order #" + receipt.id.slice(0, 8).toUpperCase() + " confirmed.",
     );
   }
   useEffect(() => {
@@ -316,7 +338,7 @@ function App() {
         setWorking(false);
       });
   }, [ready, user]);
-  async function checkout() {
+  async function checkout(delivery) {
     if (lock.current) return;
     lock.current = true;
     setWorking(true);
@@ -332,7 +354,16 @@ function App() {
         release();
         return;
       }
-      const order = await api("/checkout", { method: "POST" });
+      const order = await api("/checkout", {
+        method: "POST",
+        body: {
+          delivery,
+          expectedAmount: bag.cart.reduce(
+            (sum, p) => sum + p.quantity * p.price,
+            0,
+          ),
+        },
+      });
       if (order.demo) {
         setDemoPayment({ orderId: order.order_id, amount: order.amount });
         setDemoMethod("upi");
@@ -373,6 +404,10 @@ function App() {
       widget.open();
     } catch (e) {
       setPaymentError(e.message);
+      if (e.status === 409)
+        api("/bag")
+          .then(setBag)
+          .catch(() => {});
       release();
     }
   }
@@ -382,14 +417,19 @@ function App() {
     setWorking(true);
     setPaymentError("");
     try {
-      await api("/checkout/demo/complete", {
+      const receipt = await api("/checkout/demo/complete", {
         method: "POST",
         body: { order_id: demoPayment.orderId, method: demoMethod },
       });
       setDemoPayment(null);
+      sessionStorage.removeItem("yume.delivery." + user.id);
       setBag(await api("/bag"));
       go("orders");
-      notify("Demo payment completed — no money was collected.");
+      notify(
+        "Demo order #" +
+          receipt.id.slice(0, 8).toUpperCase() +
+          " confirmed. No money was collected.",
+      );
     } catch (e) {
       setPaymentError(e.message);
     } finally {
@@ -552,6 +592,7 @@ function App() {
                       change={(p, q) => writeBag("cart", p, q)}
                       checkout={user ? checkout : () => signIn(null)}
                       guest={!user}
+                      user={user}
                       working={working}
                       shop={() => collection()}
                       retry={!!sessionStorage.getItem(pendingKey)}
@@ -644,6 +685,30 @@ function App() {
             <button onClick={() => collection()}>Collection</button>
             <button onClick={() => go("wishlist")}>Wishlist</button>
             <button onClick={profile}>Account</button>
+            {canVibrate && (
+              <button
+                data-feedback="toggle"
+                aria-pressed={touchFeedback}
+                onClick={() => {
+                  const enabled = !touchFeedback;
+                  setTouchFeedback(enabled);
+                  try {
+                    localStorage.setItem(
+                      "yume.touchFeedback",
+                      enabled ? "on" : "off",
+                    );
+                  } catch {}
+                  if (
+                    enabled &&
+                    !window.matchMedia("(prefers-reduced-motion: reduce)")
+                      .matches
+                  )
+                    navigator.vibrate(7);
+                }}
+              >
+                Touch feedback {touchFeedback ? "on" : "off"}
+              </button>
+            )}
           </div>
           <span className="kanji" lang="ja" aria-label="Dream">
             夢
@@ -735,6 +800,7 @@ function App() {
                   </label>
                   <button
                     className="primary full"
+                    data-feedback="add"
                     disabled={
                       working ||
                       !Number.isInteger(+choice) ||

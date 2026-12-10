@@ -15,6 +15,15 @@ const settings = {
   cloudKey: "example",
   cloudSecret: "unit-test-only",
 };
+const delivery = {
+  name: "Test Buyer",
+  phone: "0000000000",
+  street: "12 Sample Street",
+  city: "Test City",
+  region: "Test State",
+  postalCode: "110001",
+  country: "India",
+};
 const gateway = {
   key: "rzp_test_fixture",
   secret: "offline-fixture",
@@ -321,15 +330,37 @@ test("Verified capture creates one order, preserves cart additions, scopes selle
     });
   await set(owned, 2);
   await set(other, 1);
+  await request("/checkout", {
+    method: "POST",
+    token: buyer.token,
+    status: 400,
+  });
+  await request("/checkout", {
+    method: "POST",
+    token: buyer.token,
+    body: { delivery, expectedAmount: 1 },
+    status: 409,
+  });
+  await request("/checkout", {
+    method: "POST",
+    token: buyer.token,
+    body: { delivery: { ...delivery, postalCode: "bad" } },
+    status: 400,
+  });
   const order = await request("/checkout", {
     method: "POST",
     token: buyer.token,
-    body: { amount: 1 },
+    body: { amount: 1, delivery },
   });
   assert.equal(order.amount, 2 * owned.price + other.price);
   assert.equal(
-    (await request("/checkout", { method: "POST", token: buyer.token }))
-      .order_id,
+    (
+      await request("/checkout", {
+        method: "POST",
+        token: buyer.token,
+        body: { delivery },
+      })
+    ).order_id,
     order.order_id,
   );
   const payment = "pay_" + order.order_id.slice(6);
@@ -382,12 +413,26 @@ test("Verified capture creates one order, preserves cart additions, scopes selle
   await request("/orders/" + receipts[0].id, {
     token: admin.token,
     method: "PATCH",
-    body: { status: "Shipped" },
+    body: {
+      status: "Shipped",
+      carrier: "Test post",
+      trackingNumber: "TEST001",
+    },
   });
   assert.equal(
     (await request("/orders", { token: buyer.token }))[0].status,
     "Shipped",
   );
+  const shipment = (await request("/orders", { token: buyer.token }))[0];
+  assert.deepEqual(shipment.delivery, delivery);
+  assert.equal(shipment.tracking_number, "TEST001");
+  assert.ok(shipment.shipped_at);
+  await request("/orders/" + shipment.id, {
+    token: admin.token,
+    method: "PATCH",
+    body: { status: "Processing" },
+    status: 409,
+  });
 });
 test("Logout revokes the session", async () => {
   const fresh = await login("buyer");
@@ -528,7 +573,7 @@ test("Demo checkout creates a no-charge order once and clears only purchased car
     const checkout = await call("/checkout", {
       token: session.token,
       method: "POST",
-      body: { amount: 1 },
+      body: { amount: 1, delivery },
     });
     assert.equal(checkout.demo, true);
     assert.equal(checkout.amount, product.price * 2);
@@ -536,6 +581,7 @@ test("Demo checkout creates a no-charge order once and clears only purchased car
     const reused = await call("/checkout", {
       token: session.token,
       method: "POST",
+      body: { delivery },
     });
     assert.equal(reused.order_id, checkout.order_id);
     const completed = await call("/checkout/demo/complete", {
@@ -636,6 +682,7 @@ test("Stripe test checkout verifies the paid hosted session and completes once",
     const checkout = await call("/checkout", {
       token: session.token,
       method: "POST",
+      body: { delivery },
     });
     assert.equal(checkout.stripe, true);
     assert.equal(checkout.paid, false);
@@ -647,6 +694,7 @@ test("Stripe test checkout verifies the paid hosted session and completes once",
     const reused = await call("/checkout", {
       token: session.token,
       method: "POST",
+      body: { delivery },
     });
     assert.equal(reused.session_id, checkout.session_id);
     await call("/checkout/stripe/verify", {
