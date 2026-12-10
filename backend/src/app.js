@@ -10,11 +10,9 @@ import { paymentMode, paymentRoutes, razorpay } from "./payments.js";
 export function createApp(db, settings, gateway = razorpay(settings)) {
   const app = express();
   if (settings.production) app.set("trust proxy", 1);
-  app.use(
-    helmet(),
-    cors({ origin: settings.origin }),
-    express.json({ limit: "32kb" }),
-  );
+  app.use(helmet(), cors({ origin: settings.origin }));
+  app.use("/api/products", express.json({ limit: "1500kb" }));
+  app.use(express.json({ limit: "32kb" }));
   app.use("/api", (_req, res, next) => {
     res.set("Cache-Control", "no-store");
     next();
@@ -38,16 +36,14 @@ export function createApp(db, settings, gateway = razorpay(settings)) {
   app.use((error, req, res, next) => {
     const status = error.status || (error.code === "22P02" ? 400 : 500);
     if (status >= 500 && !error.status) console.error(error.message);
-    res
-      .status(status)
-      .json({
-        error:
-          status === 500
-            ? "An unexpected error occurred. Please try again."
-            : error.code === "22P02"
-              ? "Invalid identifier."
-              : error.message,
-      });
+    res.status(status).json({
+      error:
+        status === 500
+          ? "An unexpected error occurred. Please try again."
+          : error.code === "22P02"
+            ? "Invalid identifier."
+            : error.message,
+    });
   });
   return app;
 }

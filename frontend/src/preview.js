@@ -1,5 +1,6 @@
 import pieces from "../../shared/collection.json";
-export const categories = [...new Set(pieces.map((p) => p.category))];
+import categories from "../../shared/categories.json";
+export { categories };
 
 // These bundled pieces are for browsing until live inventory is available.
 export function previewCatalog(search) {

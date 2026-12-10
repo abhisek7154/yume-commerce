@@ -1,4 +1,6 @@
 const base = (import.meta.env.VITE_API_BASE || "/api").replace(/\/$/, "");
+export const imageSource = (image) =>
+  image?.startsWith("/api/images/") ? base + image.slice(4) : image;
 export const money = (paise) =>
   new Intl.NumberFormat("en-IN", {
     style: "currency",
@@ -33,7 +35,30 @@ export async function uploadImage(file) {
     file.size > 5 * 1024 * 1024
   )
     throw new Error("Choose a JPG, PNG or WebP image under 5 MB.");
-  const { url, params } = await api("/uploads/sign", { method: "POST" });
+  const { url, params, storage } = await api("/uploads/sign", {
+    method: "POST",
+  });
+  if (storage === "database") {
+    const source = await createImageBitmap(file);
+    try {
+      const scale = Math.min(1, 1400 / Math.max(source.width, source.height));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(source.width * scale));
+      canvas.height = Math.max(1, Math.round(source.height * scale));
+      canvas
+        .getContext("2d")
+        .drawImage(source, 0, 0, canvas.width, canvas.height);
+      const photo = canvas.toDataURL("image/webp", 0.82);
+      if (
+        !photo.startsWith("data:image/webp;base64,") ||
+        photo.length > 1400000
+      )
+        throw new Error("Choose a smaller photograph or export it as WebP.");
+      return { photoData: photo.split(",")[1] };
+    } finally {
+      source.close();
+    }
+  }
   const body = new FormData();
   Object.entries(params).forEach(([key, value]) => body.append(key, value));
   body.append("file", file);

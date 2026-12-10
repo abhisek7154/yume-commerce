@@ -39,3 +39,11 @@ ALTER TABLE orders ADD COLUMN IF NOT EXISTS demo_method text CHECK (demo_method 
 CREATE INDEX IF NOT EXISTS order_items_owner ON order_items(owner_id);
 CREATE INDEX IF NOT EXISTS orders_buyer ON orders(user_id);
 CREATE TABLE IF NOT EXISTS installation (key text PRIMARY KEY);
+ALTER TABLE products ADD COLUMN IF NOT EXISTS dimensions text NOT NULL DEFAULT '';
+CREATE TABLE IF NOT EXISTS catalog_images (
+  id uuid PRIMARY KEY, bytes bytea NOT NULL
+);
+CREATE TABLE IF NOT EXISTS guest_cart_imports (
+  user_id uuid REFERENCES users(id), import_id uuid NOT NULL,
+  PRIMARY KEY (user_id, import_id)
+);

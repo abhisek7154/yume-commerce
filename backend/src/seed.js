@@ -3,7 +3,7 @@ import { checkPassword, hashPassword } from "./passwords.js";
 import { one } from "./db.js";
 
 import pieces from "../../shared/collection.json" with { type: "json" };
-export const categories = [...new Set(pieces.map((p) => p.category))];
+export { default as categories } from "../../shared/categories.json" with { type: "json" };
 
 export async function seed(db, settings) {
   if (!settings.demo) {

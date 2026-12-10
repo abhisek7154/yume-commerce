@@ -1,4 +1,5 @@
 import { after, before, test } from "node:test";
+import { readFile } from "node:fs/promises";
 import assert from "node:assert/strict";
 import { createHash, createHmac, randomUUID } from "node:crypto";
 import { openDatabase, one } from "../src/db.js";
@@ -211,6 +212,104 @@ test("Wishlist and bag changes persist and remain private", async () => {
   await write("wishlist", 0);
   await write("cart", 0);
 });
+test("A painting can be published with a stored photo, found by medium and edited without reuploading", async () => {
+  const cloud = settings.cloud;
+  let product;
+  try {
+    settings.cloud = "";
+    assert.equal(
+      (await request("/uploads/sign", { token: sales.token, method: "POST" }))
+        .storage,
+      "database",
+    );
+    const photo = await readFile(
+      new URL("../../frontend/public/images/halo.webp", import.meta.url),
+    );
+    const listing = {
+      name: "Window study",
+      category: "Paintings",
+      material: "Gouache",
+      dimensions: "20 × 30 cm",
+      description: "Study on paper.",
+      price: 250000,
+      photoData: photo.toString("base64"),
+    };
+    await request("/products", {
+      token: buyer.token,
+      method: "POST",
+      body: listing,
+      status: 403,
+    });
+    await request("/products", {
+      token: sales.token,
+      method: "POST",
+      body: { ...listing, photoData: "invalid" },
+      status: 400,
+    });
+    product = await request("/products", {
+      token: sales.token,
+      method: "POST",
+      body: listing,
+      status: 201,
+    });
+    assert.equal(product.dimensions, listing.dimensions);
+    const photoResponse = await fetch(new URL(product.image, base));
+    assert.equal(photoResponse.headers.get("content-type"), "image/webp");
+    assert.deepEqual(Buffer.from(await photoResponse.arrayBuffer()), photo);
+    const found = await request("/catalog?category=Paintings&q=gouache");
+    assert.deepEqual(
+      found.products.map((p) => p.id),
+      [product.id],
+    );
+    const edited = await request("/products/" + product.id, {
+      token: sales.token,
+      method: "PUT",
+      body: { ...product, dimensions: "21 × 30 cm" },
+    });
+    assert.equal(edited.image, product.image);
+    assert.equal(edited.dimensions, "21 × 30 cm");
+  } finally {
+    settings.cloud = cloud;
+    if (product)
+      await request("/products/" + product.id, {
+        token: sales.token,
+        method: "DELETE",
+        status: 204,
+      });
+  }
+});
+test("A guest bag merges into the account once and uses current catalog prices", async () => {
+  const item = catalog[0];
+  const cartPath = "/bag/cart/" + item.id;
+  await request(cartPath, {
+    token: buyer.token,
+    method: "PUT",
+    body: { quantity: 1 },
+  });
+  const payload = {
+    importId: randomUUID(),
+    items: [
+      { id: item.id, quantity: 2, price: 1 },
+      { id: randomUUID(), quantity: 1 },
+    ],
+  };
+  const merge = () =>
+    request("/bag/import", {
+      method: "POST",
+      token: buyer.token,
+      body: payload,
+    });
+  for (const result of [await merge(), await merge()]) {
+    assert.equal(result.cart.length, 1);
+    assert.equal(result.cart[0].quantity, 3);
+    assert.equal(result.cart[0].price, item.price);
+  }
+  await request(cartPath, {
+    token: buyer.token,
+    method: "PUT",
+    body: { quantity: 0 },
+  });
+});
 test("Verified capture creates one order, preserves cart additions, scopes seller revenue and updates fulfillment", async () => {
   const owned = catalog.find((p) => p.owner_id === sales.user.id),
     other = catalog.find((p) => p.owner_id !== sales.user.id);
@@ -326,10 +425,14 @@ test("Private startup disables demo access and reconciles exactly one administra
     await seed(privateDb, privateSettings);
 
     const accounts = (
-      await privateDb.query("SELECT email,role,enabled FROM users ORDER BY email")
+      await privateDb.query(
+        "SELECT email,role,enabled FROM users ORDER BY email",
+      )
     ).rows;
     assert.deepEqual(
-      accounts.filter((account) => account.role === "admin").map((a) => a.email),
+      accounts
+        .filter((account) => account.role === "admin")
+        .map((a) => a.email),
       ["owner@example.com"],
     );
     assert.equal(
@@ -369,17 +472,14 @@ test("Private startup disables demo access and reconciles exactly one administra
     assert.equal(login.status, 200);
     const owner = await login.json();
     assert.equal(owner.user.role, "admin");
-    const promote = await fetch(
-      privateBase + "/admin/users/" + oldAdmin.id,
-      {
-        method: "PATCH",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: "Bearer " + owner.token,
-        },
-        body: JSON.stringify({ role: "admin", enabled: true }),
+    const promote = await fetch(privateBase + "/admin/users/" + oldAdmin.id, {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: "Bearer " + owner.token,
       },
-    );
+      body: JSON.stringify({ role: "admin", enabled: true }),
+    });
     assert.equal(promote.status, 400);
   } finally {
     if (privateServer)
@@ -456,14 +556,17 @@ test("Demo checkout creates a no-charge order once and clears only purchased car
     assert.equal(orders[0].demo_method, "card");
     assert.deepEqual((await call("/bag", { token: session.token })).cart, []);
   } finally {
-    if (demoServer)
-      await new Promise((resolve) => demoServer.close(resolve));
+    if (demoServer) await new Promise((resolve) => demoServer.close(resolve));
     await demoDb.close();
   }
 });
 
 test("Stripe test checkout verifies the paid hosted session and completes once", async () => {
-  const stripeSettings = { ...settings, localData: "memory://", demoPayments: false };
+  const stripeSettings = {
+    ...settings,
+    localData: "memory://",
+    demoPayments: false,
+  };
   const stripeDb = await openDatabase(stripeSettings);
   const sessions = new Map();
   const stripeGateway = {
@@ -537,7 +640,10 @@ test("Stripe test checkout verifies the paid hosted session and completes once",
     assert.equal(checkout.stripe, true);
     assert.equal(checkout.paid, false);
     assert.equal(checkout.amount, product.price * 2);
-    assert.equal(checkout.checkout_url, "https://checkout.stripe.com/c/pay/test");
+    assert.equal(
+      checkout.checkout_url,
+      "https://checkout.stripe.com/c/pay/test",
+    );
     const reused = await call("/checkout", {
       token: session.token,
       method: "POST",
@@ -613,8 +719,14 @@ test("Stripe gateway creates a server-priced Checkout Session with its secret ke
     );
     await stripe.stripeSession(session.id);
     assert.equal(requests.length, 2);
-    assert.equal(requests[0].url, "https://api.stripe.com/v1/checkout/sessions");
-    assert.equal(requests[0].options.headers.Authorization, "Bearer sk_test_fixture");
+    assert.equal(
+      requests[0].url,
+      "https://api.stripe.com/v1/checkout/sessions",
+    );
+    assert.equal(
+      requests[0].options.headers.Authorization,
+      "Bearer sk_test_fixture",
+    );
     const form = new URLSearchParams(requests[0].options.body);
     assert.equal(form.get("mode"), "payment");
     assert.equal(form.get("line_items[0][price_data][currency]"), "inr");
@@ -648,10 +760,7 @@ test("Razorpay gateway accepts test and live key IDs but rejects unknown key typ
         razorSecret: "private-fixture-secret",
       });
       await gateway.create(100, "receipt");
-      assert.equal(
-        calls.at(-1).url,
-        "https://api.razorpay.com/v1/orders",
-      );
+      assert.equal(calls.at(-1).url, "https://api.razorpay.com/v1/orders");
       assert.equal(
         calls.at(-1).options.headers.Authorization,
         "Basic " +

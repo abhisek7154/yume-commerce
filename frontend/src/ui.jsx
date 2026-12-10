@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { X, Heart, Plus, ShoppingBag, Minus, Trash2 } from "lucide-react";
-import { money } from "./api.js";
+import { imageSource, money } from "./api.js";
 
 export function Brand() {
   return (
@@ -123,7 +123,14 @@ export function ProductCard({ p, saved, save, inspect, add }) {
           onClick={() => inspect(p)}
           aria-label={"View " + p.name}
         >
-          <img src={p.image} alt={p.name} loading="lazy" />
+          <img
+            className={
+              p.category === "Paintings" ? "painting-photo" : undefined
+            }
+            src={imageSource(p.image)}
+            alt={p.name}
+            loading="lazy"
+          />
         </button>
         <button
           className={"heart " + (saved ? "is-saved" : "")}
@@ -168,6 +175,7 @@ export function Bag({
   shop,
   retry,
   paymentMode,
+  guest,
 }) {
   const total = bag.reduce((s, p) => s + p.quantity * p.price, 0);
   if (!bag.length && !retry)
@@ -184,7 +192,7 @@ export function Bag({
       <div>
         {bag.map((p) => (
           <div className="bag-row" key={p.id}>
-            <img src={p.image} alt={p.name} />
+            <img src={imageSource(p.image)} alt={p.name} />
             <div className="bag-detail">
               <small>{p.category}</small>
               <h3>{p.name}</h3>
@@ -236,20 +244,24 @@ export function Bag({
         </div>
         <button
           className="primary full"
-          disabled={working || (paymentMode === "unavailable" && !retry)}
+          disabled={
+            working || (paymentMode === "unavailable" && !retry && !guest)
+          }
           onClick={checkout}
         >
           {working
             ? "Please wait…"
-            : retry
-              ? "Retry payment verification"
-              : paymentMode === "demo"
-                ? "Continue to demo payment"
-                : paymentMode === "unavailable"
-                  ? "Checkout unavailable"
-                  : paymentMode === "stripe-test"
-                    ? "Continue to Stripe test checkout"
-                    : "Checkout"}
+            : guest
+              ? "Sign in to check out"
+              : retry
+                ? "Retry payment verification"
+                : paymentMode === "demo"
+                  ? "Continue to demo payment"
+                  : paymentMode === "unavailable"
+                    ? "Checkout unavailable"
+                    : paymentMode === "stripe-test"
+                      ? "Continue to Stripe test checkout"
+                      : "Checkout"}
         </button>
         <small>
           {paymentMode === "demo"

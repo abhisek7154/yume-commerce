@@ -17,7 +17,8 @@ import "@fontsource/dm-sans/latin-600.css";
 import "@fontsource/instrument-serif/latin-400.css";
 import "@fontsource/instrument-serif/latin-400-italic.css";
 import "./style.css";
-import { api, money, loadCheckout } from "./api.js";
+import { api, imageSource, money, loadCheckout } from "./api.js";
+import { accountBag, readGuestCart, updateGuestCart } from "./guestCart.js";
 import { Catalog, categories } from "./Catalog.jsx";
 import { Studio } from "./Studio.jsx";
 import { Account } from "./Account.jsx";
@@ -46,7 +47,10 @@ function App() {
     [ready, setReady] = useState(false),
     [demo, setDemo] = useState(false),
     [paymentMode, setPaymentMode] = useState("unavailable");
-  const [bag, setBag] = useState(emptyBag),
+  const [bag, setBag] = useState(() => ({
+      ...emptyBag,
+      cart: readGuestCart().items,
+    })),
     [auth, setAuth] = useState(false),
     [account, setAccount] = useState(false),
     [mobile, setMobile] = useState(false);
@@ -56,6 +60,7 @@ function App() {
   const [piece, setPiece] = useState(null),
     [choice, setChoice] = useState(1),
     [toast, setToast] = useState(""),
+    [toastBag, setToastBag] = useState(false),
     [working, setWorking] = useState(false),
     [paymentError, setPaymentError] = useState(""),
     [demoPayment, setDemoPayment] = useState(null),
@@ -65,8 +70,9 @@ function App() {
     lock = useRef(false),
     timer = useRef(null),
     menuRef = useRef(null);
-  const notify = (text) => {
+  const notify = (text, showBag = false) => {
     clearTimeout(timer.current);
+    setToastBag(showBag);
     setToast(text);
     timer.current = setTimeout(() => setToast(""), 4000);
   };
@@ -89,7 +95,7 @@ function App() {
   }, [page]);
   useEffect(() => {
     if (sessionStorage.getItem("yume.token"))
-      Promise.all([api("/auth/me"), api("/bag")])
+      Promise.all([api("/auth/me"), accountBag()])
         .then(([u, b]) => {
           setUser(u);
           setBag(b);
@@ -113,6 +119,28 @@ function App() {
       window.removeEventListener("popstate", changed);
       clearTimeout(timer.current);
     };
+  }, []);
+  useEffect(() => {
+    function refreshGuest() {
+      if (!user) setBag({ ...emptyBag, cart: readGuestCart().items });
+    }
+    window.addEventListener("storage", refreshGuest);
+    return () => window.removeEventListener("storage", refreshGuest);
+  }, [user]);
+  useEffect(() => {
+    const feedback = (e) => {
+      const button = e.target.closest?.(
+        "button:enabled, a[href], input[type=radio]",
+      );
+      if (
+        e.pointerType === "touch" &&
+        button &&
+        !window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      )
+        navigator.vibrate?.(9);
+    };
+    document.addEventListener("pointerup", feedback, { passive: true });
+    return () => document.removeEventListener("pointerup", feedback);
   }, []);
   useEffect(() => {
     if (!categoryMenu) return;
@@ -161,11 +189,15 @@ function App() {
     setMobile(false);
   }
   const saved = (p) => bag.wishlist.some((i) => i.id === p.id);
-  async function writeBag(kind, p, quantity) {
+  async function writeBag(kind, p, quantity, guest = !user) {
     if (lock.current) return;
     lock.current = true;
     setWorking(true);
     try {
+      if (guest && kind === "cart") {
+        setBag({ ...emptyBag, cart: updateGuestCart(p, quantity) });
+        return true;
+      }
       const result = await api("/bag/" + kind + "/" + p.id, {
         method: "PUT",
         body: { quantity },
@@ -180,7 +212,7 @@ function App() {
       setWorking(false);
     }
   }
-  async function apply(action, currentBag) {
+  async function apply(action, currentBag, guest = !user) {
     if (!action) return;
     const { kind, p, quantity = 1 } = action;
     if (kind === "wishlist") {
@@ -194,26 +226,32 @@ function App() {
         notify("A bag can hold up to 99 of one piece.");
         return;
       }
-      if (await writeBag("cart", p, qty)) {
+      if (await writeBag("cart", p, qty, guest)) {
         setPiece(null);
-        notify(p.name + " added to your bag");
+        notify(p.name + " added to your bag", true);
       }
     }
   }
   function action(kind, p, quantity) {
+    if (!ready || working) return;
     const item = { kind, p, quantity };
-    if (!user) signIn(item);
+    if (!user && kind !== "cart") signIn(item);
     else apply(item, bag);
   }
   async function signedIn(result) {
     sessionStorage.setItem("yume.token", result.token);
-    const current = await api("/bag");
+    const guestItems = readGuestCart().items;
+    const current = await accountBag();
     setBag(current);
     setUser(result.user);
     setAuth(false);
     const next = pending.current;
     pending.current = null;
-    if (next) await apply(next, current);
+    if (next) await apply(next, current, false);
+    else if (
+      guestItems.some((item) => !current.cart.some((p) => p.id === item.id))
+    )
+      notify("Your bag was saved. Unavailable pieces were removed.");
     else notify("Welcome, " + result.user.name);
   }
   async function logout() {
@@ -227,7 +265,7 @@ function App() {
     }
     sessionStorage.removeItem("yume.token");
     setUser(null);
-    setBag(emptyBag);
+    setBag({ ...emptyBag, cart: readGuestCart().items });
     setPaymentError("");
     go("shop");
     notify("Signed out");
@@ -400,6 +438,7 @@ function App() {
           >
             Shop all
           </button>
+          <button onClick={() => collection("Paintings")}>Paintings</button>
           <div className="menu-holder" ref={menuRef}>
             <button
               aria-expanded={categoryMenu}
@@ -493,14 +532,10 @@ function App() {
                 </div>
                 {!ready ? (
                   <p>Loading…</p>
-                ) : !user ? (
+                ) : !user && page === "wishlist" ? (
                   <Empty
-                    icon={page === "bag" ? ShoppingBag : Heart}
-                    title={
-                      page === "bag"
-                        ? "Sign in to see your bag"
-                        : "Save the pieces you love"
-                    }
+                    icon={Heart}
+                    title="Save the pieces you love"
                     detail="Your account keeps your selection across visits."
                     action="Sign in"
                     go={() => signIn(null)}
@@ -515,7 +550,8 @@ function App() {
                     <Bag
                       bag={bag.cart}
                       change={(p, q) => writeBag("cart", p, q)}
-                      checkout={checkout}
+                      checkout={user ? checkout : () => signIn(null)}
+                      guest={!user}
                       working={working}
                       shop={() => collection()}
                       retry={!!sessionStorage.getItem(pendingKey)}
@@ -602,7 +638,7 @@ function App() {
         <div className="shell footer-row">
           <div>
             <Brand />
-            <p>Furniture, lighting and objects for home.</p>
+            <p>Paintings and pieces for the home.</p>
           </div>
           <div className="footer-links">
             <button onClick={() => collection()}>Collection</button>
@@ -656,15 +692,29 @@ function App() {
       {piece && (
         <Modal title="Product details" wide close={() => setPiece(null)}>
           <div className="piece-detail">
-            <img src={piece.image} alt={piece.name} />
+            <img
+              className={
+                piece.category === "Paintings" ? "painting-photo" : undefined
+              }
+              src={imageSource(piece.image)}
+              alt={piece.name}
+            />
             <div>
               <p className="type">{piece.category}</p>
               <h2>{piece.name}</h2>
               <p className="piece-price">{money(piece.price)}</p>
               <p>{piece.description}</p>
               <dl>
-                <dt>Material</dt>
+                <dt>
+                  {piece.category === "Paintings" ? "Medium" : "Material"}
+                </dt>
                 <dd>{piece.material}</dd>
+                {piece.dimensions && (
+                  <>
+                    <dt>Dimensions</dt>
+                    <dd>{piece.dimensions}</dd>
+                  </>
+                )}
               </dl>
               {piece.preview ? (
                 <p className="preview-note">
@@ -779,6 +829,17 @@ function App() {
         <div className="toast" role="status">
           <Check size={16} />
           {toast}
+          {toastBag && page !== "bag" && (
+            <button
+              className="toast-bag"
+              onClick={() => {
+                setToast("");
+                go("bag");
+              }}
+            >
+              View bag
+            </button>
+          )}
           <IconButton label="Dismiss notification" onClick={() => setToast("")}>
             <X size={14} />
           </IconButton>

@@ -6,6 +6,19 @@ import { field, integer, requireValue } from "./http.js";
 
 export function catalogRoutes(app, db, settings) {
   const manage = guard("sales", "admin");
+  app.get("/api/images/:id", async (req, res) => {
+    const photo = await one(
+      db,
+      "SELECT bytes FROM catalog_images WHERE id=$1",
+      [req.params.id],
+    );
+    requireValue(photo, 404, "Image not found.");
+    res
+      .set("Cache-Control", "public, max-age=31536000, immutable")
+      .set("Cross-Origin-Resource-Policy", "cross-origin")
+      .type("image/webp")
+      .send(Buffer.from(photo.bytes));
+  });
   app.get("/api/catalog", async (req, res) => {
     const { q = "", category, min, max, sort = "featured" } = req.query;
     const filters = ["active"],
@@ -79,11 +92,8 @@ export function catalogRoutes(app, db, settings) {
     );
   });
   app.post("/api/uploads/sign", manage, (req, res) => {
-    requireValue(
-      settings.cloud && settings.cloudKey && settings.cloudSecret,
-      503,
-      "Cloudinary is not configured. Add the Cloudinary settings to enable uploads.",
-    );
+    if (!(settings.cloud && settings.cloudKey && settings.cloudSecret))
+      return res.json({ storage: "database" });
     const params = {
       allowed_formats: "jpg,jpeg,png,webp",
       folder: "yume/" + req.user.id,
@@ -107,7 +117,7 @@ export function catalogRoutes(app, db, settings) {
       },
     });
   });
-  function fields(body, previous, actor) {
+  async function fields(tx, body, previous, actor) {
     const name = field(body, "name", 100),
       category = field(body, "category"),
       material = field(body, "material", 100),
@@ -117,9 +127,43 @@ export function catalogRoutes(app, db, settings) {
       400,
       "Choose a catalog category.",
     );
-    const price = integer(body.price, 100, 100000000, "price"),
+    const price = integer(body.price, 100, 100000000, "price");
+    const dimensions =
+      category === "Paintings"
+        ? (body.dimensions ?? previous?.dimensions ?? "")
+        : "";
+    requireValue(
+      typeof dimensions === "string" && dimensions.length <= 80,
+      400,
+      "Enter dimensions in 80 characters or fewer.",
+    );
+    let image;
+    if (body.photoData !== undefined) {
+      requireValue(
+        typeof body.photoData === "string" && body.photoData.length <= 1400000,
+        400,
+        "Choose a smaller photograph.",
+      );
+      const bytes = Buffer.from(body.photoData, "base64");
+      requireValue(
+        bytes.length >= 20 &&
+          bytes.toString("ascii", 0, 4) === "RIFF" &&
+          bytes.readUInt32LE(4) === bytes.length - 8 &&
+          bytes.toString("ascii", 8, 12) === "WEBP" &&
+          ["VP8 ", "VP8L", "VP8X"].includes(bytes.toString("ascii", 12, 16)),
+        400,
+        "Choose a valid WebP photograph.",
+      );
+      const id = randomUUID();
+      await tx.query("INSERT INTO catalog_images(id, bytes) VALUES ($1,$2)", [
+        id,
+        bytes,
+      ]);
+      image = "/api/images/" + id;
+    } else {
       image = field(body, "image", 600);
-    if (image !== previous?.image) {
+    }
+    if (!body.photoData && image !== previous?.image) {
       let url;
       try {
         url = new URL(image);
@@ -157,7 +201,15 @@ export function catalogRoutes(app, db, settings) {
         "Upload an image to this shop’s Cloudinary account.",
       );
     }
-    return [name, category, material, description, price, image];
+    return [
+      name,
+      category,
+      material,
+      description,
+      price,
+      image,
+      dimensions.trim(),
+    ];
   }
   async function owned(tx, id, user) {
     const product = await one(
@@ -174,16 +226,15 @@ export function catalogRoutes(app, db, settings) {
     return product;
   }
   app.post("/api/products", manage, async (req, res) => {
-    const args = fields(req.body, null, req.user.id);
-    res
-      .status(201)
-      .json(
-        await one(
-          db,
-          "INSERT INTO products(name,category,material,description,price,image,id,owner_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *",
-          [...args, randomUUID(), req.user.id],
-        ),
+    const product = await db.transaction(async (tx) => {
+      const args = await fields(tx, req.body, null, req.user.id);
+      return one(
+        tx,
+        "INSERT INTO products(name,category,material,description,price,image,dimensions,id,owner_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *",
+        [...args, randomUUID(), req.user.id],
       );
+    });
+    res.status(201).json(product);
   });
   app.put("/api/products/:id", manage, async (req, res) => {
     res.json(
@@ -191,8 +242,8 @@ export function catalogRoutes(app, db, settings) {
         const old = await owned(tx, req.params.id, req.user);
         return one(
           tx,
-          "UPDATE products SET name=$1,category=$2,material=$3,description=$4,price=$5,image=$6 WHERE id=$7 RETURNING *",
-          [...fields(req.body, old, req.user.id), old.id],
+          "UPDATE products SET name=$1,category=$2,material=$3,description=$4,price=$5,image=$6,dimensions=$7 WHERE id=$8 RETURNING *",
+          [...(await fields(tx, req.body, old, req.user.id)), old.id],
         );
       }),
     );

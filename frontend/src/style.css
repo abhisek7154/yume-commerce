@@ -852,13 +852,15 @@ footer {
   font-size: 0.91rem;
 }
 .piece-detail dl {
-  display: flex;
-  justify-content: space-between;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 5px 12px;
   padding-block: 10px;
   border-block: 1px solid var(--line);
 }
 .piece-detail dd {
   margin: 0;
+  text-align: right;
 }
 .piece-qty {
   display: flex;
@@ -1486,6 +1488,42 @@ footer {
     45% {
       scale: 1.16;
     }
+  }
+}
+.photo-link img.painting-photo,
+.piece-detail > img.painting-photo {
+  object-fit: contain;
+  background: #eeeae4;
+  padding: 12px;
+}
+.toast-bag {
+  color: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  white-space: nowrap;
+}
+@media (prefers-reduced-motion: no-preference) {
+  :where(button, .brand-link) {
+    transition:
+      scale 140ms ease-out,
+      background-color 160ms ease-out;
+  }
+  :where(button:enabled, .brand-link):active {
+    scale: 0.965;
+  }
+  .quick-add:active,
+  .heart:active,
+  .quantity button:active {
+    scale: 0.9;
+  }
+}
+@media (pointer: coarse) {
+  .quick-add,
+  .heart,
+  .quantity .icon-btn {
+    min-width: 44px;
+    min-height: 44px;
   }
 }
 @media (prefers-reduced-motion: reduce) {

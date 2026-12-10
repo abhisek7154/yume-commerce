@@ -246,8 +246,16 @@ export function Catalog({
         ) : (
           <Empty
             icon={SearchX}
-            title="No pieces found"
-            detail="Try another search or adjust your filters."
+            title={
+              category === "Paintings" && !query && !prices.min && !prices.max
+                ? "No paintings listed yet"
+                : "No pieces found"
+            }
+            detail={
+              category === "Paintings" && !query && !prices.min && !prices.max
+                ? "New work will appear here when the studio lists it."
+                : "Try another search or adjust your filters."
+            }
             action="Clear filters"
             go={reset}
           />

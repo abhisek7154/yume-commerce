@@ -7,7 +7,7 @@ import {
   Trash2,
   UsersRound,
 } from "lucide-react";
-import { api, money, uploadImage } from "./api.js";
+import { api, imageSource, money, uploadImage } from "./api.js";
 import { categories } from "./Catalog.jsx";
 import { Empty, IconButton, Modal } from "./ui.jsx";
 
@@ -62,7 +62,7 @@ export function Orders({ rows, admin, update }) {
           </div>
           {o.items.map((p, i) => (
             <div className="order-item" key={i}>
-              <img src={p.image} alt="" />
+              <img src={imageSource(p.image)} alt="" />
               <span>
                 {p.name}
                 <small>Quantity {p.quantity}</small>
@@ -80,6 +80,7 @@ export function Orders({ rows, admin, update }) {
   );
 }
 function ProductForm({ piece, close, done }) {
+  const [category, setCategory] = useState(piece.category || "Paintings");
   const [file, setFile] = useState(null),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
@@ -98,6 +99,7 @@ function ProductForm({ piece, close, done }) {
           name: data.name,
           category: data.category,
           material: data.material,
+          dimensions: data.dimensions || "",
           description: data.description,
           price: Math.round(Number(data.price) * 100),
           ...imageFields,
@@ -119,7 +121,7 @@ function ProductForm({ piece, close, done }) {
     >
       <form className="form" onSubmit={submit}>
         <label>
-          Product name
+          {category === "Paintings" ? "Painting title" : "Product name"}
           <input
             name="name"
             required
@@ -130,7 +132,11 @@ function ProductForm({ piece, close, done }) {
         <div className="two-col">
           <label>
             Category
-            <select name="category" defaultValue={piece.category}>
+            <select
+              name="category"
+              value={category}
+              onChange={(e) => setCategory(e.target.value)}
+            >
               {categories.map((c) => (
                 <option key={c}>{c}</option>
               ))}
@@ -150,14 +156,28 @@ function ProductForm({ piece, close, done }) {
           </label>
         </div>
         <label>
-          Material
+          {category === "Paintings" ? "Medium" : "Material"}
           <input
             name="material"
             maxLength={100}
             required
             defaultValue={piece.material}
+            placeholder={
+              category === "Paintings" ? "e.g. Oil on linen" : undefined
+            }
           />
         </label>
+        {category === "Paintings" && (
+          <label>
+            Dimensions (optional)
+            <input
+              name="dimensions"
+              defaultValue={piece.dimensions}
+              maxLength={80}
+              placeholder="e.g. 40 × 50 cm, unframed"
+            />
+          </label>
+        )}
         <label>
           Description
           <textarea
@@ -284,7 +304,12 @@ export function Studio({
               <button
                 className={tab === key ? "active" : ""}
                 key={key}
-                onClick={() => setTab(key)}
+                onClick={() => {
+                  if (key !== tab) {
+                    setRows(null);
+                    setTab(key);
+                  }
+                }}
               >
                 <Icon size={16} />
                 {label}
@@ -325,7 +350,7 @@ export function Studio({
           <div className="inventory">
             {rows.map((p) => (
               <div className="inventory-row" key={p.id}>
-                <img src={p.image} alt="" />
+                <img src={imageSource(p.image)} alt="" />
                 <div>
                   <small>{p.category}</small>
                   <h3>{p.name}</h3>

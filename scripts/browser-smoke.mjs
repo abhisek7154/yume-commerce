@@ -110,6 +110,10 @@ try {
     .getByRole("button", { name: "View Halo Paper Pendant", exact: true })
     .click();
   await page.getByRole("button", { name: "Add to bag", exact: true }).click();
+  await page.getByRole("button", { name: "View bag", exact: true }).click();
+  await page.reload();
+  await page.getByRole("heading", { name: "Halo Paper Pendant" }).waitFor();
+  await page.getByRole("button", { name: "Sign in to check out" }).click();
   await page.getByRole("button", { name: "Buyer", exact: true }).click();
   await page
     .getByRole("dialog")
@@ -117,6 +121,7 @@ try {
     .last()
     .click();
   await page.getByRole("button", { name: "Shopping bag, 1 items" }).waitFor();
+  await page.getByRole("link", { name: "Yume home" }).click();
   await page
     .getByRole("button", { name: "Add to wishlist: Rill Terracotta Vase" })
     .click();
@@ -228,13 +233,21 @@ try {
   await page.locator(".inventory-row").first().waitFor();
   if (capture) await page.screenshot({ path: screenshot("studio") });
   await page.getByRole("button", { name: "Add product" }).click();
-  await page.getByLabel("Product name").waitFor();
-  await page.keyboard.press("Escape");
+  await page.getByLabel("Painting title").fill("Gallery flow study");
+  await page.getByLabel("Price (₹)").fill("1500");
+  await page.getByLabel("Medium", { exact: true }).fill("Ink on paper");
+  await page.getByLabel("Dimensions (optional)").fill("20 × 30 cm");
+  await page.getByLabel("Description").fill("A test listing in the temporary shop.");
+  await page.locator('input[type="file"]').setInputFiles(root + "/public/images/halo.webp");
+  await page.getByRole("button", {name:"Save product"}).click();
+  const painting = page.locator(".inventory-row").filter({hasText:"Gallery flow study"});
+  await painting.waitFor();
+  await painting.locator("img").evaluate((image) => image.decode());
   await page.getByRole("button", { name: "Accounts", exact: true }).click();
   await page.getByText("buyer@yume.example").waitFor();
   assert.deepEqual(errors, []);
   console.log(
-    "Desktop, mobile, logo motion, reduced motion, filters, buyer bag and wishlist, Stripe test return flow, simulated payment-method checkout, and admin studio passed.",
+    "Desktop, mobile, logo motion, reduced motion, filters, guest bag, wishlist, Stripe test return, demo checkout, and painting upload in the admin studio passed.",
   );
 } finally {
   await browser?.close();
