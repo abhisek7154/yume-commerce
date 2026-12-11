@@ -1169,6 +1169,16 @@ footer {
   grid-template-columns: minmax(0, 1fr) minmax(265px, 0.52fr);
   gap: clamp(24px, 5vw, 80px);
 }
+.bag-layout > * {
+  min-width: 0;
+}
+.bag-detail {
+  min-width: 0;
+}
+.bag-detail h3,
+.order-item > span {
+  overflow-wrap: anywhere;
+}
 .bag-row,
 .inventory-row,
 .user-row,
@@ -2281,14 +2291,22 @@ footer {
 .checkout-payment-logos {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
-  align-items: stretch;
-  padding: 8px 0;
+  gap: 6px;
+  padding: 8px;
   border: 1px solid #d9d2df;
   border-radius: 9px;
   background: #fff;
 }
-.checkout-payment-mark { display: grid; place-items: center; min-width: 0; height: 36px; }
-.checkout-payment-mark + .checkout-payment-mark { border-left: 1px solid #eeeaf1; }
+.checkout-payment-mark {
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  min-height: 44px;
+  padding: 4px;
+  border: 1px solid #eeeaf1;
+  border-radius: 6px;
+  background: white;
+}
 .checkout-payment-mark .payment-logo { width: min(74%, 62px); height: 28px; }
 .wallet-availability { margin: 7px 0 14px; color: var(--muted); font-size: .76rem; line-height: 1.4; text-align: center; }
 .payment-provider {
@@ -2300,7 +2318,6 @@ footer {
 .payment-provider .payment-logo { width: 43px; height: 19px; }
 .payment-provider small { font: inherit; }
 
-.checkout-payment-mark { border-radius: 4px; background: white; }
 .checkout-payment-mark:hover, .checkout-payment-mark:focus-visible { background: #f1edf5; }
 .checkout-payment-mark:focus-visible { outline: 2px solid var(--accent); }
 .review-edit { margin: 0 0 12px; }
@@ -2309,15 +2326,16 @@ footer {
 .direct-upi-option { margin-top: 18px; display: grid; grid-template-columns: 1fr auto; gap: 3px 12px;
  width: 100%; padding: 13px 16px; text-align: left; background: #f7fcf8; border: 1px solid #b7cbbc; border-radius: 7px; color: #244c36; }
 .direct-upi-option small { grid-column: 1 / -1; }
-.upi-code { display: block; width: min(224px, 72vw); height: auto; margin: 12px auto; image-rendering: pixelated; }
+.upi-code { display: block; width: min(256px, 78vw); height: auto; margin: 12px auto; image-rendering: pixelated; }
 .upi-recipient { display: grid; gap: 5px; padding: 16px; border-radius: 7px; background: #f1eee9; }
+.upi-recipient > span { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; overflow-wrap: anywhere; }
 .upi-recipient strong { font-size: 1.35rem; }
 .upi-open { display: flex; margin-bottom: 18px; text-decoration: none; }
 .upi-apps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 10px 0 16px; }
 .upi-app-logo { min-width: 0; min-height: 48px; display: grid; place-items: center; padding: 6px; border: 1px solid #ddd5c9; border-radius: 8px; background: #fff; }
 .upi-app-logo .payment-logo { max-width: 100%; max-height: 30px; }
-.upi-brand-row { display: flex; align-items: center; gap: 4px; grid-column: 1 / -1; margin-top: 6px; }
-.upi-brand-row .payment-logo { width: 52px; height: 22px; object-fit: contain; }
+.direct-upi-label { display: flex; align-items: center; gap: 8px; font-weight: 500; }
+.direct-upi-label .payment-logo { width: 46px; height: 22px; object-fit: contain; }
 .upi-recipient .text-btn { margin-left: 10px; }
 .upi-recipient small { overflow-wrap: anywhere; }
 .confirmation-page { max-width: 720px; margin: 48px auto; text-align: center; }
@@ -2329,7 +2347,26 @@ footer {
 .confirmation-actions { display:flex; justify-content:center; gap:10px; }
 @media (max-width: 560px) {
   .upi-apps { grid-template-columns: repeat(2, 1fr); }
+  .checkout-payment-logos { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .checkout-payment-mark .payment-logo { width: min(100%, 72px); }
   .confirmation-card div { align-items:flex-start; }
   .confirmation-actions { flex-direction:column; }
   .payment-filters { grid-template-columns: 1fr; }
+  .payment-record-head,
+  .order-head { flex-wrap: wrap; }
+  .payment-record-total { justify-items: start; }
+  .order { padding: 14px; }
+  .fulfillment { min-width: 0; overflow-x: auto; padding-bottom: 8px; }
+  .fulfillment li { flex: 0 0 96px; }
+  .modal {
+    max-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 16px);
+    overscroll-behavior: contain;
+  }
+}
+@media (max-width: 500px) {
+  .upi-recipient .text-btn { margin-left: 0; min-height: 40px; }
+  .mobile-nav button,
+  .chip,
+  .filter-btn,
+  .sort select { min-height: 40px; }
 }

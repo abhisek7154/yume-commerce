@@ -160,6 +160,18 @@ try {
     390,
   );
   if (capture) await page.screenshot({ path: screenshot("shop-mobile") });
+  for (const width of [320, 360, 768, 1024]) {
+    await page.setViewportSize({
+      width,
+      height: width < 600 ? 844 : 1000,
+    });
+    await verifyHero();
+    assert.equal(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+      width,
+      "The storefront fits a " + width + "px viewport without horizontal scrolling",
+    );
+  }
   await page.setViewportSize({ width: 1440, height: 1000 });
   const editorialPiece = await page
     .locator(".editorial-work")
@@ -320,17 +332,64 @@ try {
   await stripeCheckout.waitFor();
   assert.equal(await stripeCheckout.isDisabled(), false);
   await page.unroute("**/api/settings");
+  await page.route("**/api/settings", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        demoAccounts: true,
+        paymentMode: "stripe-test",
+        directUpi: true,
+      }),
+    }),
+  );
   await page.reload();
   await page
-    .getByRole("button", { name: "Continue to demo payment", exact: true })
+    .getByRole("button", { name: "Continue to Stripe test checkout", exact: true })
     .waitFor();
   await fillDelivery();
   if (capture) {
     await page.screenshot({ path: screenshot("checkout-desktop") });
     await page.setViewportSize({ width: 390, height: 844 });
+    await page.locator(".summary-box").scrollIntoViewIfNeeded();
     await page.screenshot({ path: screenshot("checkout-mobile") });
-    await page.setViewportSize({ width: 1440, height: 1000 });
   }
+  for (const width of [320, 360, 390, 560, 768, 1024, 1440]) {
+    await page.setViewportSize({
+      width,
+      height: width < 600 ? 844 : 1000,
+    });
+    const layout = await page.evaluate(() => ({
+      width: document.documentElement.clientWidth,
+      scrollWidth: document.documentElement.scrollWidth,
+      paymentColumns: getComputedStyle(
+        document.querySelector(".checkout-payment-logos"),
+      ).gridTemplateColumns.split(" ").length,
+      paymentCardHeight: document
+        .querySelector(".checkout-payment-mark")
+        .getBoundingClientRect().height,
+      upiLogoCount: document.querySelectorAll(
+        ".direct-upi-option .payment-logo",
+      ).length,
+    }));
+    assert.equal(
+      layout.scrollWidth,
+      width,
+      "Checkout fits a " + width + "px viewport without horizontal scrolling",
+    );
+    if (width <= 560) {
+      assert.equal(layout.paymentColumns, 3);
+      assert.ok(layout.paymentCardHeight >= 44);
+    }
+    assert.equal(layout.upiLogoCount, 1);
+  }
+  await page.unroute("**/api/settings");
+  await page.reload();
+  await page
+    .getByRole("button", { name: "Continue to demo payment", exact: true })
+    .waitFor();
+  await fillDelivery();
+  await page.setViewportSize({ width: 1440, height: 1000 });
   await page
     .getByRole("button", { name: "Continue to demo payment", exact: true })
     .click();

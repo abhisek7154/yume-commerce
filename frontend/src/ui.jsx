@@ -393,14 +393,12 @@ export function Bag({
                 if (!user) checkout();
               }}
             >
-              <span>Pay by UPI</span>
+              <span className="direct-upi-label">
+                <PaymentLogo name="UPI" />
+                Pay by UPI
+              </span>
               <strong>{money(cartAmount(bag, "INR"), "INR")}</strong>
               <small>Real INR transfer · Admin bank verification required before fulfillment</small>
-              <span className="upi-brand-row" aria-label="UPI, PhonePe, Google Pay, Paytm and BHIM">
-                {["UPI", "PhonePe", "Google Pay", "Paytm", "BHIM"].map((name) => (
-                  <PaymentLogo name={name} key={name} />
-                ))}
-              </span>
             </button>
           )}
         </aside>
