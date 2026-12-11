@@ -547,6 +547,7 @@ test("Private startup disables demo access and reconciles exactly one administra
   });
   const privateSettings = {
     ...settings,
+    production: true,
     demo: false,
     adminEmail: "owner@example.com",
     adminPassword: "A private owner password 123!",
@@ -591,8 +592,17 @@ test("Private startup disables demo access and reconciles exactly one administra
     );
     assert.equal(
       (await privateDb.query("SELECT id FROM products")).rows.length,
-      9,
+      10,
     );
+    const qaPainting = await one(
+      privateDb,
+      "SELECT name,price,image FROM products WHERE name='Moon Over Still Water'",
+    );
+    assert.deepEqual(qaPainting, {
+      name: "Moon Over Still Water",
+      price: 100,
+      image: "/images/moon-over-still-water.svg",
+    });
     assert.equal(accounts.length, 4);
 
     privateServer = createApp(privateDb, privateSettings).listen(
@@ -1006,10 +1016,19 @@ test("Stripe Checkout verifies payment, records it once, and accepts signed webh
     assert.equal(payments[0].mode, "test");
     assert.equal(payments[0].method, "card");
     assert.equal(payments[0].status, "succeeded");
-    assert.equal(
-      (await call("/orders", { token: buyerSession.token })).length,
-      1,
-    );
+    const testOrders = await call("/orders", { token: buyerSession.token });
+    assert.equal(testOrders.length, 1);
+    assert.equal(testOrders[0].status, "Payment Pending");
+    const adminSession = await call("/auth/login", {
+      method: "POST",
+      body: { email: "admin@yume.example", password: "YumeDemo24!" },
+    });
+    await call("/orders/" + testOrders[0].id, {
+      token: adminSession.token,
+      method: "PATCH",
+      body: { status: "Processing" },
+      status: 409,
+    });
 
     const eventBody = JSON.stringify({
       id: "evt_testfixture123",
@@ -1062,10 +1081,7 @@ test("Stripe Checkout verifies payment, records it once, and accepts signed webh
     assert.equal(repeatedWebhook.status, 200);
     payments = await call("/payments", { token: buyerSession.token });
     assert.equal(payments.length, 1);
-    assert.equal(
-      (await call("/orders", { token: buyerSession.token })).length,
-      1,
-    );
+    assert.equal((await call("/orders", { token: buyerSession.token })).length, 1);
   } finally {
     globalThis.fetch = originalFetch;
     if (stripeServer)
@@ -1112,7 +1128,14 @@ test("Direct UPI needs a matched bank credit and creates a single fulfillment or
     assert.equal(pay.upi_payee, "studio@test");
     assert.equal(pay.amount, catalog[0].price);
     assert.equal((await request("/checkout", options)).id, pay.id);
-    const proof = { reference: "123456789012", amount: pay.amount };
+    const proof = {
+      reference: "123456789012",
+      proof: {
+        mime: "image/png",
+        name: "transfer-proof.png",
+        data: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lS8AAAAASUVORK5CYII=",
+      },
+    };
     const confirm = "/admin/upi/" + pay.id + "/confirm";
     await request(confirm, {
       token: admin.token,
@@ -1131,38 +1154,106 @@ test("Direct UPI needs a matched bank credit and creates a single fulfillment or
       method: "POST",
       body: proof,
     });
+    const [buyerPayment] = await request("/payments", { token: customer.token });
+    assert.equal(buyerPayment.status, "pending_verification");
+    assert.equal(buyerPayment.upi_reference, proof.reference);
+    assert.equal(buyerPayment.has_upi_proof, true);
     assert.equal(
       (await request("/orders", { token: customer.token })).length,
       0,
     );
+    const adminPayments = await request("/admin/payments", {
+      token: admin.token,
+    });
+    assert.equal(
+      adminPayments.find((payment) => payment.id === pay.id).has_upi_proof,
+      true,
+    );
+    const proofResponse = await fetch(
+      base + "/admin/payments/" + pay.id + "/proof",
+      { headers: { Authorization: "Bearer " + admin.token } },
+    );
+    assert.equal(proofResponse.status, 200);
+    assert.equal(proofResponse.headers.get("content-type"), "image/png");
+    const review = await request("/admin/upi/" + pay.id + "/review", {
+      token: admin.token,
+      method: "POST",
+      body: {
+        action: "request_info",
+        reason: "Confirm the bank posting date.",
+        notes: "QA-only test transaction.",
+      },
+    });
+    assert.equal(review.status, "pending");
+    const [buyerAfterReview] = await request("/payments", {
+      token: customer.token,
+    });
+    assert.equal(buyerAfterReview.customer_message, "Confirm the bank posting date.");
+    assert.equal(
+      (await request("/admin/payments/" + pay.id + "/history", {
+        token: admin.token,
+      })).length,
+      2,
+    );
+    await request("/bag/cart/" + catalog[0].id, {
+      token: customer.token,
+      method: "PUT",
+      body: { quantity: 1 },
+    });
+    const duplicatePayment = await request("/checkout", options);
+    await request("/upi/" + duplicatePayment.id + "/reference", {
+      token: customer.token,
+      method: "POST",
+      status: 409,
+      body: { reference: proof.reference },
+    });
     await request(confirm, {
       token: customer.token,
       method: "POST",
       status: 403,
-      body: proof,
+      body: { reference: proof.reference, amount: pay.amount },
     });
     await request(confirm, {
       token: admin.token,
       method: "POST",
       status: 409,
-      body: { ...proof, amount: 1 },
+      body: { reference: proof.reference, amount: 1 },
     });
     const receipt = await request(confirm, {
       token: admin.token,
       method: "POST",
-      body: proof,
+      body: { reference: proof.reference, amount: pay.amount },
     });
     assert.deepEqual(
       await request(confirm, {
         token: admin.token,
         method: "POST",
-        body: proof,
+        body: { reference: proof.reference, amount: pay.amount },
       }),
       receipt,
     );
     const orders = await request("/orders", { token: customer.token });
     assert.equal(orders.length, 1);
+    assert.equal(orders[0].status, "Order Confirmed");
     assert.equal(orders[0].payment_mode, "upi");
+    await request("/admin/upi/" + duplicatePayment.id + "/review", {
+      token: admin.token,
+      method: "POST",
+      body: {
+        action: "reject",
+        reason: "QA-only duplicate reference scenario.",
+      },
+    });
+    const rejected = await request("/admin/payments", { token: admin.token });
+    assert.equal(
+      rejected.find((payment) => payment.id === duplicatePayment.id).status,
+      "rejected",
+    );
+    assert.equal(
+      (await request("/orders", { token: customer.token })).length,
+      1,
+      "Rejected or unverified UPI payments do not create fulfillment orders",
+    );
   } finally {
     base = prior;
     await new Promise((resolve) => upiServer.close(resolve));

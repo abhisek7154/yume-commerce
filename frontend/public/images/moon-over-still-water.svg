@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 1200" role="img" aria-labelledby="title description">
+  <title id="title">Moon Over Still Water</title>
+  <desc id="description">An original Japanese-inspired ink landscape of a moonlit inlet and distant blue hills.</desc>
+  <defs>
+    <linearGradient id="paper" x2="0" y2="1">
+      <stop stop-color="#f2e9d8"/>
+      <stop offset="1" stop-color="#d9d4c5"/>
+    </linearGradient>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#b8c5c6"/>
+      <stop offset=".62" stop-color="#d6d3c4"/>
+      <stop offset="1" stop-color="#e7d9c6"/>
+    </linearGradient>
+    <linearGradient id="water" x2="0" y2="1">
+      <stop stop-color="#586f79"/>
+      <stop offset="1" stop-color="#263f50"/>
+    </linearGradient>
+    <filter id="soft">
+      <feGaussianBlur stdDeviation="20"/>
+    </filter>
+    <pattern id="grain" width="38" height="38" patternUnits="userSpaceOnUse">
+      <circle cx="6" cy="8" r="1" fill="#746d5e" opacity=".16"/>
+      <circle cx="27" cy="24" r=".8" fill="#746d5e" opacity=".12"/>
+      <path d="M2 32h11M21 5h8" stroke="#fff9eb" stroke-width="1" opacity=".28"/>
+    </pattern>
+  </defs>
+  <path fill="url(#paper)" d="M0 0h900v1200H0z"/>
+  <path fill="url(#sky)" d="M0 0h900v665H0z"/>
+  <circle cx="628" cy="292" r="126" fill="#f3e7c7" opacity=".36" filter="url(#soft)"/>
+  <circle cx="628" cy="292" r="83" fill="#f4e8cc"/>
+  <path d="M0 544c95-77 176-114 252-110 83 4 131 68 208 75 78 7 162-75 245-89 66-11 132 18 195 74v254H0z" fill="#899a98" opacity=".7"/>
+  <path d="M0 622c99-85 194-101 278-59 83 41 130 63 206 30 88-38 130-106 222-99 75 6 132 43 194 108v189H0z" fill="#637d82"/>
+  <path d="M0 692c126-56 239-54 337 6 82 51 149 73 238 26 104-55 204-40 325 27v449H0z" fill="url(#water)"/>
+  <path d="M0 694c137-16 213 2 290 37 83 38 139 42 204 10 92-46 191-45 406 4" fill="none" stroke="#d4c9ad" stroke-width="6" opacity=".45"/>
+  <g fill="none" stroke="#d7d1bd" stroke-linecap="round" opacity=".6">
+    <path d="M82 779h164M536 758h224M155 836h108M585 827h198M47 905h202M369 891h137M116 977h180M606 962h142M310 1037h228M81 1094h192M596 1102h156" stroke-width="4"/>
+    <path d="M380 742h92M286 805h74M760 876h80M490 933h66M286 1005h91M419 1072h90" stroke-width="2"/>
+  </g>
+  <path d="M0 828c68-33 114-41 159-30 41 10 67 34 114 28 40-5 72-35 111-28 44 8 68 42 118 41 52-2 85-39 130-34 46 6 85 34 168 20v375H0z" fill="#263d49" opacity=".8"/>
+  <path d="M650 673c35-21 73-25 110-12 30 10 50 32 76 41 22 8 43 3 64-5v151c-39 15-76 8-110-12-36-21-66-34-102-24-25 7-44 24-67 31-23 8-47 4-68-8 21-74 52-128 97-162z" fill="#263941"/>
+  <path d="M741 690h12v80h-12z" fill="#cb7058"/>
+  <circle cx="747" cy="683" r="12" fill="#d98a68"/>
+  <path d="M0 0h900v1200H0z" fill="url(#grain)" opacity=".55"/>
+  <path d="M42 42h816v1116H42z" fill="none" stroke="#fffaf0" stroke-width="2" opacity=".66"/>
+</svg>

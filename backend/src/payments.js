@@ -209,7 +209,7 @@ async function completeAttempt(
   mode,
   demoMethod = null,
   clearBag = true,
-  initialStatus = "Processing",
+  initialStatus = mode === "stripe-test" ? "Payment Pending" : "Processing",
 ) {
   const previous = await one(
     tx,
@@ -773,7 +773,8 @@ export function paymentRoutes(app, db, gateway) {
   const paymentColumns = `
     SELECT p.id,p.order_id,p.provider,p.mode,p.method,p.currency,p.amount,p.status,p.upi_reference,p.upi_payee,
       p.transaction_id,p.failure_reason,p.created_at,p.verified_at,
-      p.upi_proof_mime,p.upi_proof_name,p.verification_notes,
+      p.upi_proof_mime,p.upi_proof_name,p.verification_notes,p.customer_message,
+      u.name AS customer_name,u.email AS customer_email,a.delivery,a.items AS checkout_items,
       (p.upi_proof_bytes IS NOT NULL) AS has_upi_proof,
       coalesce((SELECT json_agg(json_build_object(
         'attemptNumber',pa.attempt_number,'method',pa.method,'status',pa.status,
@@ -783,7 +784,9 @@ export function paymentRoutes(app, db, gateway) {
         'id',r.id,'amount',r.amount,'reason',r.reason,'status',r.status,
         'reference',r.provider_refund_id,'createdAt',r.created_at
       ) ORDER BY r.created_at) FROM refunds r WHERE r.payment_id=p.id),'[]'::json) AS refunds
-    FROM payments p`;
+    FROM payments p
+    JOIN users u ON u.id=p.user_id
+    JOIN checkout_attempts a ON a.id=p.checkout_attempt_id`;
   app.post("/api/upi/:id/reference", guard(), async (req, res) => {
     const reference = field(req.body, "reference", 12);
     requireValue(
@@ -1005,9 +1008,9 @@ export function paymentRoutes(app, db, gateway) {
         409,
         "Payment already reviewed.",
       );
-      const nextStatus = action === "reject" ? "rejected" : "pending_verification";
+      const nextStatus = action === "reject" ? "rejected" : "pending";
       await tx.query(
-        "UPDATE payments SET status=$2,failure_reason=CASE WHEN $3='reject' THEN $4 ELSE failure_reason END,verification_notes=$5 WHERE id=$1",
+        "UPDATE payments SET status=$2,failure_reason=CASE WHEN $3='reject' THEN $4 ELSE failure_reason END,customer_message=CASE WHEN $3='request_info' THEN $4 ELSE customer_message END,verification_notes=$5 WHERE id=$1",
         [payment.id, nextStatus, action, reason, notes],
       );
       await tx.query(

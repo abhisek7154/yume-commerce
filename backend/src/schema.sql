@@ -154,6 +154,7 @@ ALTER TABLE payments ADD COLUMN IF NOT EXISTS upi_proof_mime text;
 ALTER TABLE payments ADD COLUMN IF NOT EXISTS upi_proof_name text;
 ALTER TABLE payments ADD COLUMN IF NOT EXISTS upi_proof_bytes bytea;
 ALTER TABLE payments ADD COLUMN IF NOT EXISTS verification_notes text NOT NULL DEFAULT '';
+ALTER TABLE payments ADD COLUMN IF NOT EXISTS customer_message text NOT NULL DEFAULT '';
 CREATE UNIQUE INDEX IF NOT EXISTS payments_unique_upi_reference
   ON payments(upi_reference) WHERE upi_reference IS NOT NULL;
 

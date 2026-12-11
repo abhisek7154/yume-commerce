@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import QRCode from "qrcode";
 import { api, money } from "./api.js";
 import { Modal } from "./ui.jsx";
+import { PaymentLogo } from "./PaymentLogo.jsx";
 
 export function DirectUpi({ payment, close, submitted }) {
   const [reference, setReference] = useState(payment.upi_reference || "");
@@ -12,7 +13,6 @@ export function DirectUpi({ payment, close, submitted }) {
   const canvas = useRef(null);
   const params = new URLSearchParams({
     pa: payment.upi_payee,
-    pn: "Yume",
     cu: "INR",
     am: (payment.amount / 100).toFixed(2),
     tr: payment.id.replaceAll("-", ""),
@@ -21,7 +21,7 @@ export function DirectUpi({ payment, close, submitted }) {
   const uri = "upi://pay?" + params.toString().replaceAll("+", "%20");
   useEffect(() => {
     if (canvas.current)
-      QRCode.toCanvas(canvas.current, uri, { width: 184, margin: 4 }).catch(
+      QRCode.toCanvas(canvas.current, uri, { width: 224, margin: 4 }).catch(
         () => setError("Use the payment app link or copy the UPI ID."),
       );
   }, [uri]);
@@ -33,7 +33,10 @@ export function DirectUpi({ payment, close, submitted }) {
       }}
     >
       <p>
-        {payment.upi_reference
+        {payment.customer_message
+          ? "The studio requested more payment information: " +
+            payment.customer_message
+          : payment.upi_reference
           ? "Awaiting the studio’s bank confirmation."
           : "This is a real bank transfer. Check the recipient in your UPI app before paying."}
       </p>
@@ -52,7 +55,7 @@ export function DirectUpi({ payment, close, submitted }) {
             {copied ? "Copied" : "Copy UPI ID"}
           </button>
         </span>
-        <small>Order reference: {payment.id.slice(0, 8).toUpperCase()}</small>
+        <small>Order reference: {payment.id.toUpperCase()}</small>
       </div>
       {!payment.upi_reference && (
         <>
@@ -65,10 +68,11 @@ export function DirectUpi({ payment, close, submitted }) {
             Open UPI app
           </a>
           <div className="upi-apps" aria-label="Compatible UPI applications">
-            <span>PhonePe</span>
-            <span>Google Pay</span>
-            <span>Paytm</span>
-            <span>BHIM</span>
+            {["PhonePe", "Google Pay", "Paytm", "BHIM"].map((name) => (
+              <span className="upi-app-logo" key={name}>
+                <PaymentLogo name={name} />
+              </span>
+            ))}
           </div>
         </>
       )}

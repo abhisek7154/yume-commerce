@@ -32,6 +32,26 @@ export async function seed(db, settings) {
       return id;
     }
     const locked = () => randomBytes(32).toString("hex");
+    async function addProductionPainting(ownerId) {
+      if (!settings.production) return;
+      const migration = await one(
+        tx,
+        "INSERT INTO installation VALUES ('production-painting-v1') ON CONFLICT DO NOTHING RETURNING key",
+      );
+      if (!migration) return;
+      await tx.query(
+        "INSERT INTO products(id,owner_id,name,category,description,material,price,image,position,dimensions) VALUES($1,$2,$3,'Paintings',$4,$5,100,$6,9,$7)",
+        [
+          "d82a02e7-9e37-4821-9905-5830f6ff21c5",
+          ownerId,
+          "Moon Over Still Water",
+          "A quiet moon hangs above a deep blue inlet, with distant hills and a small vermilion shore light.",
+          "Ink wash and mineral pigment on handmade paper",
+          "/images/moon-over-still-water.svg",
+          "21 × 29.7 cm",
+        ],
+      );
+    }
     const demoPassword = "YumeDemo24!";
     let studio;
     let curator;
@@ -96,7 +116,10 @@ export async function seed(db, settings) {
         "UPDATE users SET role='user' WHERE role='admin' AND email<>$1",
         [email],
       );
-      if (!first) return;
+      if (!first) {
+        await addProductionPainting(curator);
+        return;
+      }
     }
     studio = await add(
       "Yume Studio",
@@ -123,5 +146,6 @@ export async function seed(db, settings) {
         ],
       );
     }
+    await addProductionPainting(curator);
   });
 }

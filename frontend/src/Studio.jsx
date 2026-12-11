@@ -65,7 +65,7 @@ export function Orders({ rows, admin, update }) {
                 {o.demo_method && " · " + methodLabels[o.demo_method]}
               </small>
             </div>
-            {admin ? (
+            {admin && o.payment_mode !== "stripe-test" ? (
               <select
                 aria-label={"Order status " + o.id}
                 value={o.status}
@@ -78,7 +78,10 @@ export function Orders({ rows, admin, update }) {
                 ))}
               </select>
             ) : (
-              <span className="status">{o.status}</span>
+              <span className="status">
+                {o.status}
+                {o.payment_mode === "stripe-test" && <small> · Test only; not shippable</small>}
+              </span>
             )}
           </div>
           <ol className="fulfillment" aria-label="Order progress">
@@ -172,6 +175,27 @@ export function Orders({ rows, admin, update }) {
   );
 }
 function Payments({ rows, busy, refund, confirmUpi, reviewUpi }) {
+  const [query, setQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [history, setHistory] = useState({});
+  const [historyErrors, setHistoryErrors] = useState({});
+  const filtered = rows.filter((payment) => {
+    const text = [
+      payment.id,
+      payment.order_id,
+      payment.customer_name,
+      payment.customer_email,
+      payment.upi_reference,
+      payment.transaction_id,
+    ]
+      .filter(Boolean)
+      .join(" ")
+      .toLowerCase();
+    return (
+      text.includes(query.trim().toLowerCase()) &&
+      (statusFilter === "all" || payment.status === statusFilter)
+    );
+  });
   if (!rows.length)
     return (
       <Empty
@@ -181,8 +205,41 @@ function Payments({ rows, busy, refund, confirmUpi, reviewUpi }) {
       />
     );
   return (
-    <div className="payment-list">
-      {rows.map((payment) => {
+    <div className="payment-management">
+      <div className="payment-filters">
+        <label>
+          Search payments
+          <input
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="Order, customer, UTR or payment ID"
+          />
+        </label>
+        <label>
+          Payment status
+          <select
+            value={statusFilter}
+            onChange={(event) => setStatusFilter(event.target.value)}
+          >
+            <option value="all">All statuses</option>
+            <option value="pending">Awaiting payment</option>
+            <option value="pending_verification">Pending verification</option>
+            <option value="succeeded">Payment verified</option>
+            <option value="rejected">Payment rejected</option>
+            <option value="failed">Payment failed</option>
+            <option value="refunded">Refunded</option>
+          </select>
+        </label>
+      </div>
+      {!filtered.length ? (
+        <Empty
+          icon={CreditCard}
+          title="No matching payments"
+          detail="Try a different search or status filter."
+        />
+      ) : (
+      <div className="payment-list">
+      {filtered.map((payment) => {
         const refunded = payment.refunds
           .filter((item) => item.status === "completed")
           .reduce((sum, item) => sum + item.amount, 0);
@@ -217,6 +274,27 @@ function Payments({ rows, busy, refund, confirmUpi, reviewUpi }) {
               {payment.method.toUpperCase()} ·{" "}
               {new Date(payment.created_at).toLocaleString("en-IN")}
             </p>
+            <p>
+              Customer: {payment.customer_name} · {payment.customer_email}
+            </p>
+            <details>
+              <summary>Associated order details</summary>
+              <ul>
+                {(payment.checkout_items || []).map((item) => (
+                  <li key={item.id}>
+                    {item.name} × {item.quantity}
+                  </li>
+                ))}
+              </ul>
+              {payment.delivery && (
+                <address>
+                  {payment.delivery.name}<br />
+                  {payment.delivery.street}<br />
+                  {payment.delivery.city}, {payment.delivery.region} {payment.delivery.postalCode}<br />
+                  {payment.delivery.phone}
+                </address>
+              )}
+            </details>
             {payment.provider === "upi" &&
               ["pending", "pending_verification"].includes(payment.status) &&
               (payment.upi_reference ? (
@@ -310,8 +388,37 @@ function Payments({ rows, busy, refund, confirmUpi, reviewUpi }) {
               ) : (
                 <p>Awaiting the buyer’s bank reference.</p>
               ))}
-            <details>
-              <summary>Attempts and refunds</summary>
+            <details
+              onToggle={(event) => {
+                if (!event.currentTarget.open || history[payment.id]) return;
+                api("/admin/payments/" + payment.id + "/history")
+                  .then((items) =>
+                    setHistory((current) => ({ ...current, [payment.id]: items })),
+                  )
+                  .catch((error) =>
+                    setHistoryErrors((current) => ({
+                      ...current,
+                      [payment.id]: error.message,
+                    })),
+                  );
+              }}
+            >
+              <summary>Attempts, verification history and refunds</summary>
+              {historyErrors[payment.id] && (
+                <p role="alert">{historyErrors[payment.id]}</p>
+              )}
+              {history[payment.id] && (
+                <ul>
+                  {history[payment.id].map((entry) => (
+                    <li key={entry.id}>
+                      {entry.previous_status} → {entry.next_status} ·{" "}
+                      {entry.actor_name} ·{" "}
+                      {new Date(entry.created_at).toLocaleString("en-IN")} ·{" "}
+                      {entry.reason}
+                    </li>
+                  ))}
+                </ul>
+              )}
               <ul>
                 {payment.attempts.map((attempt) => (
                   <li key={attempt.reference}>
@@ -377,6 +484,8 @@ function Payments({ rows, busy, refund, confirmUpi, reviewUpi }) {
           </article>
         );
       })}
+      </div>
+      )}
     </div>
   );
 }
@@ -589,7 +698,9 @@ export function Studio({
         if (alive) {
           setTransfers(
             payments.filter(
-              (p) => p.provider === "upi" && p.status === "pending",
+              (p) =>
+                p.provider === "upi" &&
+                !["succeeded", "refunded", "cancelled"].includes(p.status),
             ),
           );
           setRows(items);
@@ -692,15 +803,20 @@ export function Studio({
             <article className="payment-record" key={p.id}>
               <strong>{money(p.amount, "INR")} · Direct UPI</strong>
               <p>
-                {p.upi_reference
-                  ? "Awaiting bank confirmation · " + p.upi_reference
-                  : "Awaiting transfer or bank reference"}
+                Payment status: {p.status.replaceAll("_", " ")}
+                {p.upi_reference && " · Reference " + p.upi_reference}
               </p>
-              <button className="secondary" onClick={() => setOpenTransfer(p)}>
-                {p.upi_reference
-                  ? "Review reference"
-                  : "View payment instructions"}
-              </button>
+              {p.customer_message && (
+                <p>Studio request: {p.customer_message}</p>
+              )}
+              {p.failure_reason && <p>Review note: {p.failure_reason}</p>}
+              {p.status !== "rejected" && (
+                <button className="secondary" onClick={() => setOpenTransfer(p)}>
+                  {p.upi_reference
+                    ? "Update payment information"
+                    : "View payment instructions"}
+                </button>
+              )}
             </article>
           ))}
           {openTransfer && (

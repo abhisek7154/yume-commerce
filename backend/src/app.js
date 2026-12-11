@@ -19,7 +19,7 @@ export function createApp(db, settings) {
     express.raw({ type: "application/json", limit: "1mb" }),
   );
   app.use("/api/products", express.json({ limit: "5600kb" }));
-  app.use(express.json({ limit: "6mb" }));
+  app.use(express.json({ limit: "8mb" }));
   app.use("/api", (_req, res, next) => {
     res.set("Cache-Control", "no-store");
     next();

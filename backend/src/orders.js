@@ -36,9 +36,23 @@ export function orderRoutes(app, db) {
         "Shipment details are too long.",
       );
     requireValue(
-      ["Payment Pending","Order Confirmed","Processing","Packed","Shipped","Out for Delivery","Delivered","Cancelled"].includes(status),
+      ["Payment Pending", "Order Confirmed", "Processing", "Packed", "Shipped", "Out for Delivery", "Delivered", "Cancelled"].includes(status),
       400,
       "Invalid order status.",
+    );
+    const current = await one(
+      db,
+      "SELECT payment_mode,payment_id FROM orders WHERE id=$1",
+      [req.params.id],
+    );
+    requireValue(current, 404, "Order not found.");
+    requireValue(
+      !(
+        current.payment_mode === "stripe-test" ||
+        (!current.payment_mode && current.payment_id.startsWith("pi_"))
+      ) || status === "Cancelled",
+      409,
+      "Stripe test payments cannot enter real fulfillment.",
     );
     const order = await one(
       db,
@@ -49,10 +63,6 @@ export function orderRoutes(app, db) {
       [status, req.params.id, carrier?.trim(), trackingNumber?.trim()],
     );
     if (!order) {
-      const existing = await one(db, "SELECT id FROM orders WHERE id=$1", [
-        req.params.id,
-      ]);
-      requireValue(existing, 404, "Order not found.");
       requireValue(
         false,
         409,

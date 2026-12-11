@@ -1301,6 +1301,9 @@ footer {
   border: 1px solid var(--line);
   background: #fdfcf9;
 }
+.payment-filters { display: grid; grid-template-columns: minmax(0, 2fr) minmax(180px, 1fr); gap: 12px; margin: 0 0 20px; }
+.payment-filters label { display: grid; gap: 6px; color: var(--muted); font-size: .82rem; }
+.payment-filters input, .payment-filters select { min-width: 0; width: 100%; }
 .payment-record-head {
   display: flex;
   justify-content: space-between;
@@ -2306,13 +2309,17 @@ footer {
 .direct-upi-option { margin-top: 18px; display: grid; grid-template-columns: 1fr auto; gap: 3px 12px;
  width: 100%; padding: 13px 16px; text-align: left; background: #f7fcf8; border: 1px solid #b7cbbc; border-radius: 7px; color: #244c36; }
 .direct-upi-option small { grid-column: 1 / -1; }
-.upi-code { display: block; margin: 12px auto; }
+.upi-code { display: block; width: min(224px, 72vw); height: auto; margin: 12px auto; image-rendering: pixelated; }
 .upi-recipient { display: grid; gap: 5px; padding: 16px; border-radius: 7px; background: #f1eee9; }
 .upi-recipient strong { font-size: 1.35rem; }
 .upi-open { display: flex; margin-bottom: 18px; text-decoration: none; }
 .upi-apps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 10px 0 16px; }
-.upi-apps span { padding: 8px 4px; text-align: center; border: 1px solid #ddd5c9; border-radius: 8px; font-size: .78rem; font-weight: 700; }
+.upi-app-logo { min-width: 0; min-height: 48px; display: grid; place-items: center; padding: 6px; border: 1px solid #ddd5c9; border-radius: 8px; background: #fff; }
+.upi-app-logo .payment-logo { max-width: 100%; max-height: 30px; }
+.upi-brand-row { display: flex; align-items: center; gap: 4px; grid-column: 1 / -1; margin-top: 6px; }
+.upi-brand-row .payment-logo { width: 52px; height: 22px; object-fit: contain; }
 .upi-recipient .text-btn { margin-left: 10px; }
+.upi-recipient small { overflow-wrap: anywhere; }
 .confirmation-page { max-width: 720px; margin: 48px auto; text-align: center; }
 .confirmation-mark { width: 58px; height: 58px; margin: 0 auto 18px; display: grid; place-items: center; border-radius: 50%; background: #edf5ef; color: #315d42; }
 .confirmation-page .eyebrow { text-transform: uppercase; letter-spacing: .14em; font-size: .72rem; }
@@ -2324,4 +2331,5 @@ footer {
   .upi-apps { grid-template-columns: repeat(2, 1fr); }
   .confirmation-card div { align-items:flex-start; }
   .confirmation-actions { flex-direction:column; }
+  .payment-filters { grid-template-columns: 1fr; }
 }

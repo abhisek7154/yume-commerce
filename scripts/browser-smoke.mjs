@@ -325,6 +325,12 @@ try {
     .getByRole("button", { name: "Continue to demo payment", exact: true })
     .waitFor();
   await fillDelivery();
+  if (capture) {
+    await page.screenshot({ path: screenshot("checkout-desktop") });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.screenshot({ path: screenshot("checkout-mobile") });
+    await page.setViewportSize({ width: 1440, height: 1000 });
+  }
   await page
     .getByRole("button", { name: "Continue to demo payment", exact: true })
     .click();
@@ -392,6 +398,7 @@ try {
   await page.getByRole("button", { name: "Payments", exact: true }).click();
   await page.locator(".payment-record").first().waitFor();
   await page.getByText("DEMO · No money collected").waitFor();
+  if (capture) await page.screenshot({ path: screenshot("admin-payments") });
   await page
     .locator(".payment-refund")
     .getByRole("button", { name: "Record simulated refund" })
