@@ -8,6 +8,9 @@
       "source": "/api/:path*",
       "destination": "https://yume-commerce-api.onrender.com/api/:path*"
     },
-    { "source": "/admin", "destination": "/" }
+    { "source": "/admin", "destination": "/" },
+    { "source": "/checkout", "destination": "/" },
+    { "source": "/orders", "destination": "/" },
+    { "source": "/order-confirmation", "destination": "/" }
   ]
 }
