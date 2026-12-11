@@ -5,7 +5,36 @@
 
 Yume is a Japanese-inspired design shop with separate buyer, seller and administrator workflows. The storefront pairs an ivory and lavender palette with original interior and product imagery. The print room shows current paintings with their catalog descriptions and prices. Visitors can browse each print, examine a close-up, and preview it framed. Sellers can add up to three more photographs per piece. The four-petal mark makes one turn on hover, keyboard focus or touch, then settles back into place. Motion follows the visitor’s reduced-motion preference.
 
-![Yume storefront and product collection](docs/shop-desktop.png)
+## Screenshots
+
+The storefront and checkout captures show desktop and mobile layouts. Checkout and payment-management screenshots use isolated demo/test records; no real payment was collected.
+
+<table>
+  <tr>
+    <th>Desktop storefront</th>
+    <th>Mobile storefront</th>
+  </tr>
+  <tr>
+    <td width="70%"><img src="docs/shop-desktop.png" alt="Desktop Yume storefront and featured paintings" width="100%"></td>
+    <td width="30%"><img src="docs/shop-mobile.png" alt="Mobile Yume storefront and featured paintings" width="260"></td>
+  </tr>
+  <tr>
+    <th>Desktop checkout</th>
+    <th>Mobile checkout and payment options</th>
+  </tr>
+  <tr>
+    <td width="70%"><img src="docs/checkout-desktop.png" alt="Desktop checkout with delivery form, Stripe test options, and direct UPI" width="100%"></td>
+    <td width="30%"><img src="docs/checkout-mobile.png" alt="Mobile checkout payment options with Stripe test and direct UPI" width="260"></td>
+  </tr>
+  <tr>
+    <th>Studio product management</th>
+    <th>Admin payment management</th>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/studio.png" alt="Studio dashboard with product management and sales statistics" width="100%"></td>
+    <td width="50%"><img src="docs/admin-payments.png" alt="Admin payment management showing an isolated demo payment" width="100%"></td>
+  </tr>
+</table>
 
 ## Review the submission
 
@@ -14,7 +43,7 @@ Yume is a Japanese-inspired design shop with separate buyer, seller and administ
 | [GitHub repository](https://github.com/abhisek7154/yume-commerce) | Application, source assets, tests and milestone history |
 | [Feature pull request](https://github.com/abhisek7154/yume-commerce/pull/1) | Implementation and review history |
 | Vercel frontend | [Live storefront](https://frontend-five-lemon-70.vercel.app/) connected to the Render API. |
-| Render API | [Live API health](https://yume-commerce-api.onrender.com/api/health). The deployed API reports `paymentMode: "demo"` at [/api/settings](https://yume-commerce-api.onrender.com/api/settings). |
+| Render API | [Live API health](https://yume-commerce-api.onrender.com/api/health). The deployed API reports `directUpi: true` and `paymentMode: "stripe-test"` at [/api/settings](https://yume-commerce-api.onrender.com/api/settings). |
 | [Implementation report](docs/implementation-report.md) | Feature details, verification, challenges and limitations |
 
 ## Run locally
@@ -98,12 +127,6 @@ npm run test:browser
 ```
 
 The API tests start an isolated in-memory database and cover demo payment outcomes, Stripe mode/key validation, Checkout session verification, payment persistence, webhook signatures and idempotency, access control, and simulated refunds. The browser check starts its own API and Vite instances, verifies desktop/mobile interactions, checkout-mode gating, and reduced-motion behavior. Set `BROWSER_CHANNEL=msedge` to use installed Edge. To refresh the screenshots, run `npm run test:browser -- --screenshots`.
-
-### Mobile storefront and admin studio
-
-<img src="docs/shop-mobile.png" alt="Mobile Yume storefront" width="260">
-
-![Admin studio showing product management and sales statistics](docs/studio.png)
 
 ## Reviewing an order and receiving direct UPI transfers
 
