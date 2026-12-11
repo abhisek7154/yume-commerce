@@ -31,6 +31,7 @@ import { Studio } from "./Studio.jsx";
 import { Account } from "./Account.jsx";
 import {
   Brand,
+  PaymentLogo,
   HomeBrand,
   Modal,
   IconButton,
@@ -1035,7 +1036,7 @@ function App() {
                     <span className="demo-payment-brands">
                       {brands.map((brand) => (
                         <span className="demo-payment-brand" key={brand}>
-                          {brand}
+                          <PaymentLogo name={brand} />
                         </span>
                       ))}
                     </span>

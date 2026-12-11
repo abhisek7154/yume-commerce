@@ -107,7 +107,7 @@ export function FloatingBag({ items, count, currency, message, openBag }) {
           if (e.currentTarget.matches(":focus-visible")) setExpanded(true);
         }}
         onClick={(e) => {
-          if (e.detail === 0) setExpanded(true);
+          if (e.detail === 0 || window.matchMedia("(hover: hover) and (pointer: fine)").matches) setExpanded(true);
           else setExpanded((v) => !v);
         }}
       >

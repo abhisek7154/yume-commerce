@@ -85,6 +85,10 @@ Payments stay in demo mode unless the server explicitly selects a matching Strip
 
 The free Render plan has service sleep and database lifetime limits. [Render free instance documentation](https://render.com/docs/free)
 
+## Verified deployed Stripe test checkout
+
+On 11 December 2026, the live store completed a $9.59 USD purchase of Reed Water through Stripe-hosted test checkout. Yume confirmed order #3BBB1796, saved its Stripe test receipt, and cleared the purchased bag. Stripe reports the session paid and complete, with its checkout-completed webhook delivered. Render stores the private test key and webhook secret. The public storefront identifies this mode as test checkout.
+
 ## Verification
 
 ```sh

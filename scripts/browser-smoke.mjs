@@ -329,8 +329,8 @@ try {
   await page
     .getByText(/DEMO PAYMENT.*No real money will be deducted/i)
     .waitFor();
-  await page.getByText("VISA", { exact: true }).waitFor();
-  await page.getByText("Apple Pay", { exact: true }).waitFor();
+  await page.getByRole("img", { name: "VISA", exact: true }).waitFor();
+  await page.getByRole("img", { name: "Apple Pay", exact: true }).waitFor();
   await page.getByLabel("Credit or debit card").check();
   await page.getByLabel("Simulated outcome").selectOption("failure");
   await page.getByRole("button", { name: "Simulate payment" }).click();

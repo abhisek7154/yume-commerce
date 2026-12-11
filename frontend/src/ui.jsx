@@ -3,6 +3,16 @@ import { X, Heart, Plus, ShoppingBag, Minus, Trash2 } from "lucide-react";
 import { api, imageSource, money } from "./api.js";
 import { cartAmount, unitAmount } from "../../shared/pricing.mjs";
 
+const paymentMarks = {
+  Stripe: "stripe", VISA: "cc-visa", Mastercard: "cc-mastercard",
+  AMEX: "cc-amex", "Apple Pay": "apple-pay", "Google Pay": "google-pay",
+};
+export function PaymentLogo({ name }) {
+  return paymentMarks[name]
+    ? <img className="payment-logo" src={"/payments/" + paymentMarks[name] + ".svg"} alt={name} />
+    : <span className="payment-name">{name}</span>;
+}
+
 export function Brand() {
   return (
     <span className="brand">
@@ -289,6 +299,12 @@ export function Bag({
                       ? "Continue to Stripe test checkout"
                       : "Checkout paused for safety"}
         </button>
+        {["stripe-test", "stripe-live"].includes(paymentMode) && (
+          <div className="stripe-checkout-provider">
+            <PaymentLogo name="Stripe" />
+            <span>{paymentMode === "stripe-test" ? "Test checkout enabled" : "Secure checkout"}</span>
+          </div>
+        )}
         <small>
           {paymentMode === "demo"
             ? "Demo checkout — no payment will be collected."
