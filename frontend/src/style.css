@@ -2275,3 +2275,29 @@ footer {
 .stripe-checkout-provider .payment-logo { width: 50px; height: 25px; }
 .demo-payment-brand:has(.payment-logo) { background: #fff; padding: 3px 8px; }
 .payment-name { font-weight: 600; }
+.checkout-payment-logos {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin: 16px 0 8px;
+}
+.checkout-payment-mark {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 34px;
+  background: #fff;
+  border: 1px solid #ddd7e1;
+  border-radius: 5px;
+}
+.checkout-payment-mark .payment-logo {
+  width: 38px;
+  height: 23px;
+}
+.wallet-availability {
+  display: block;
+  text-align: center;
+  line-height: 1.5;
+}

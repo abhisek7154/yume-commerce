@@ -300,10 +300,20 @@ export function Bag({
                       : "Checkout paused for safety"}
         </button>
         {["stripe-test", "stripe-live"].includes(paymentMode) && (
+          <>
+          <div className="checkout-payment-logos" role="group" aria-label="Payment methods on Stripe checkout">
+            {["VISA", "Mastercard", "AMEX", "Apple Pay", "Google Pay"].map(name => (
+              <span className="checkout-payment-mark" key={name} title={name}>
+                <PaymentLogo name={name} />
+              </span>
+            ))}
+          </div>
+          <small className="wallet-availability">Wallet availability depends on your device and currency.</small>
           <div className="stripe-checkout-provider">
             <PaymentLogo name="Stripe" />
             <span>{paymentMode === "stripe-test" ? "Test checkout enabled" : "Secure checkout"}</span>
           </div>
+          </>
         )}
         <small>
           {paymentMode === "demo"
