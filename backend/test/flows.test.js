@@ -84,7 +84,7 @@ after(async () => {
   await db.close();
 });
 test("Catalog combines keyword, category and inclusive price filters", async () => {
-  assert.equal(catalog.length, 6);
+  assert.equal(catalog.length, 9);
   const { products } = await request(
     "/catalog?category=Lighting&q=paper&min=4800&max=4800&sort=high",
   );
@@ -93,6 +93,21 @@ test("Catalog combines keyword, category and inclusive price filters", async () 
     ["Halo Paper Pendant"],
   );
   await request("/catalog?min=9&max=1", { status: 400 });
+  const usd = await request(
+    "/catalog?currency=USD&category=Paintings&min=9.59&max=9.59",
+  );
+  assert.deepEqual(
+    usd.products.map((p) => p.name),
+    ["Reed Water"],
+  );
+  const yen = await request(
+    "/catalog?currency=JPY&category=Paintings&min=1546&max=1546",
+  );
+  assert.deepEqual(
+    yen.products.map((p) => p.name),
+    ["Reed Water"],
+  );
+  await request("/catalog?currency=invalid", { status: 400 });
 });
 test("New accounts receive the buyer role, sessions follow current permissions and disablement", async () => {
   const registered = await request("/auth/register", {
@@ -495,7 +510,7 @@ test("Private startup disables demo access and reconciles exactly one administra
     );
     assert.equal(
       (await privateDb.query("SELECT id FROM products")).rows.length,
-      6,
+      9,
     );
     assert.equal(accounts.length, 4);
 
@@ -617,12 +632,12 @@ test("Stripe test checkout verifies the paid hosted session and completes once",
   const sessions = new Map();
   const stripeGateway = {
     mode: "stripe-test",
-    async create(amount, attemptId, items, userId) {
+    async create(amount, attemptId, items, userId, currency) {
       const session = {
         id: "cs_test_" + randomUUID().replaceAll("-", ""),
         url: "https://checkout.stripe.com/c/pay/test",
         amount_total: amount,
-        currency: "inr",
+        currency: currency.toLowerCase(),
         status: "open",
         payment_status: "unpaid",
         mode: "payment",
@@ -682,11 +697,12 @@ test("Stripe test checkout verifies the paid hosted session and completes once",
     const checkout = await call("/checkout", {
       token: session.token,
       method: "POST",
-      body: { delivery },
+      body: { delivery, currency: "USD" },
     });
+    assert.equal(checkout.currency, "USD");
     assert.equal(checkout.stripe, true);
     assert.equal(checkout.paid, false);
-    assert.equal(checkout.amount, product.price * 2);
+    assert.equal(checkout.amount, Math.round(product.price * 0.010778) * 2);
     assert.equal(
       checkout.checkout_url,
       "https://checkout.stripe.com/c/pay/test",
@@ -696,7 +712,13 @@ test("Stripe test checkout verifies the paid hosted session and completes once",
       method: "POST",
       body: { delivery },
     });
-    assert.equal(reused.session_id, checkout.session_id);
+    assert.notEqual(reused.session_id, checkout.session_id);
+    const sameCurrency = await call("/checkout", {
+      token: session.token,
+      method: "POST",
+      body: { delivery, currency: "USD" },
+    });
+    assert.equal(sameCurrency.session_id, checkout.session_id);
     await call("/checkout/stripe/verify", {
       token: seller.token,
       method: "POST",
@@ -714,6 +736,14 @@ test("Stripe test checkout verifies the paid hosted session and completes once",
       payment_status: "paid",
       payment_intent: "pi_test_" + randomUUID().replaceAll("-", ""),
     });
+    sessions.get(checkout.session_id).currency = "eur";
+    await call("/checkout/stripe/verify", {
+      token: session.token,
+      method: "POST",
+      body: { session_id: checkout.session_id },
+      status: 409,
+    });
+    sessions.get(checkout.session_id).currency = "usd";
     const receipts = await Promise.all([
       call("/checkout/stripe/verify", {
         token: session.token,
@@ -727,7 +757,10 @@ test("Stripe test checkout verifies the paid hosted session and completes once",
       }),
     ]);
     assert.equal(receipts[0].id, receipts[1].id);
-    assert.equal((await call("/orders", { token: session.token })).length, 1);
+    const history = await call("/orders", { token: session.token });
+    assert.equal(history.length, 1);
+    assert.equal(history[0].currency, "USD");
+    assert.equal(history[0].total, checkout.amount);
     assert.deepEqual((await call("/bag", { token: session.token })).cart, []);
   } finally {
     if (stripeServer)

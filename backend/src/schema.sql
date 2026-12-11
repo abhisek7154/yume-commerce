@@ -52,3 +52,6 @@ ALTER TABLE orders ADD COLUMN IF NOT EXISTS carrier text NOT NULL DEFAULT '';
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS tracking_number text NOT NULL DEFAULT '';
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS shipped_at timestamptz;
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS delivered_at timestamptz;
+ALTER TABLE checkout_attempts ADD COLUMN IF NOT EXISTS currency text NOT NULL DEFAULT 'INR';
+ALTER TABLE checkout_attempts ADD COLUMN IF NOT EXISTS charge_amount integer;
+ALTER TABLE order_items ADD COLUMN IF NOT EXISTS charge_price integer;

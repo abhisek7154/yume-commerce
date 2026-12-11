@@ -4,13 +4,13 @@ import {
   SlidersHorizontal,
   ChevronDown,
   X,
-  Plus,
   SearchX,
 } from "lucide-react";
-import { api } from "./api.js";
+import { api, imageSource } from "./api.js";
 import { Empty, ProductCard, Modal, IconButton } from "./ui.jsx";
 
 import { categories, previewCatalog } from "./preview.js";
+import { prices as currencyPrices } from "../../shared/pricing.mjs";
 export { categories };
 export function Catalog({
   saved,
@@ -19,6 +19,8 @@ export function Catalog({
   inspect,
   searchSignal,
   selection,
+  onCategory,
+  currency,
 }) {
   const [category, setCategory] = useState(selection?.category || ""),
     [query, setQuery] = useState(""),
@@ -29,6 +31,7 @@ export function Catalog({
   const [products, setProducts] = useState(null),
     [preview, setPreview] = useState(false),
     [revision, setRevision] = useState(0);
+  const [cover, setCover] = useState(null);
   const section = useRef(null),
     search = useRef(null);
   const scroll = () =>
@@ -47,13 +50,14 @@ export function Catalog({
   useEffect(() => {
     if (selection) {
       setCategory(selection.category);
-      scroll();
+      if (selection.scroll !== false) scroll();
     }
   }, [selection]);
   useEffect(() => {
     const controller = new AbortController();
     const params = new URLSearchParams({
       category,
+      currency,
       q: query.trim(),
       sort,
       ...prices,
@@ -74,6 +78,19 @@ export function Catalog({
           if (!Array.isArray(data.products)) throw new Error("Invalid catalog");
           if (!controller.signal.aborted) {
             setProducts(data.products);
+            if (
+              (!category || category === "Paintings") &&
+              !query &&
+              !prices.min &&
+              !prices.max
+            ) {
+              const art = data.products.filter(
+                (p) => p.category === "Paintings",
+              );
+              setCover(
+                art.find((p) => p.name === "Reed Water") || art[0] || null,
+              );
+            }
             setPreview(false);
           }
         } catch {
@@ -89,75 +106,52 @@ export function Catalog({
       clearTimeout(slow);
       controller.abort();
     };
-  }, [category, query, sort, prices, revision]);
+  }, [category, query, sort, prices, revision, currency]);
   const reset = () => {
-    setCategory("");
+    onCategory("");
     setQuery("");
     setPrices({ min: "", max: "" });
     setSort("featured");
   };
-  async function viewRoomPiece(name) {
-    const params = new URLSearchParams({ q: name });
-    try {
-      const { products } = await api("/catalog?" + params, {
-        signal: AbortSignal.timeout(4500),
-      });
-      const piece = products.find((p) => p.name === name);
-      if (piece) inspect(piece);
-      else scroll();
-    } catch {
-      const piece = previewCatalog(params).products[0];
-      if (piece) inspect(piece);
-    }
-  }
   return (
     <>
       <section className="hero shell" aria-labelledby="hero-title">
         <div className="hero-copy">
-          <div className="eyebrow">A reading corner</div>
+          <div className="eyebrow">Yume studio</div>
           <h1 id="hero-title">
-            Oak, linen
-            <br />
-            <em>&amp; paper.</em>
+            The print <em>room.</em>
           </h1>
           <p>
-            Pull the chair up to the window. The oak frame holds two linen
-            cushions. Overhead, a paper shade softens the light.
+            A river bend, a flowering branch, a tide pool. Three studies for the
+            wall.
           </p>
-          <button className="primary" onClick={scroll}>
-            Browse the pieces
+          <button className="primary" onClick={() => onCategory("Paintings")}>
+            Shop paintings
           </button>
         </div>
-        <div className="hero-photo">
-          <img
-            src="/images/still-room.webp"
-            width="2172"
-            height="724"
-            alt="Sunlight falls across an oak lounge chair, a paper pendant and a small ceramic vase."
-            fetchPriority="high"
-          />
+        <figure className="hero-photo">
           <button
-            className="hotspot chair-tag"
-            aria-label="Explore the Frame Lounge Chair"
-            onClick={() => viewRoomPiece("Frame Lounge Chair")}
+            className="hero-print"
+            aria-label={
+              cover
+                ? "View featured painting: " + cover.name
+                : "Browse studio paintings"
+            }
+            onClick={() => (cover ? inspect(cover) : onCategory("Paintings"))}
           >
-            <Plus size={16} />
-            <span>Frame Lounge Chair</span>
+            <img
+              src={cover ? imageSource(cover.image) : "/images/reed-water.webp"}
+              alt={cover?.name || "Reed Water"}
+              fetchPriority="high"
+            />
           </button>
-          <button
-            className="hotspot lamp-tag"
-            aria-label="Explore the Halo Paper Pendant"
-            onClick={() => viewRoomPiece("Halo Paper Pendant")}
-          >
-            <Plus size={16} />
-            <span>Halo Paper Pendant</span>
-          </button>
-        </div>
+          <figcaption>{cover?.name || "Reed Water"}</figcaption>
+        </figure>
       </section>
       <section className="collection shell" id="collection" ref={section}>
         <div className="section-title">
           <div className="title-pair">
-            <h2>The collection</h2>
+            <h2>{category === "Paintings" ? "Paintings" : "The collection"}</h2>
             <span>
               {products?.length ?? "…"}{" "}
               {products?.length === 1 ? "piece" : "pieces"}
@@ -187,7 +181,7 @@ export function Catalog({
                 aria-pressed={c === category}
                 className={c === category ? "chip selected" : "chip"}
                 key={c}
-                onClick={() => setCategory(c)}
+                onClick={() => onCategory(c)}
               >
                 {c || "All pieces"}
               </button>
@@ -199,7 +193,22 @@ export function Catalog({
                 "filter-btn " + (prices.min || prices.max ? "applied" : "")
               }
               onClick={() => {
-                setDraft(prices);
+                const previous = currencyPrices[prices.currency || currency];
+                const current = currencyPrices[currency];
+                const ratio =
+                  (current.multiplier / previous.multiplier) *
+                  10 ** (previous.digits - current.digits);
+                const convert = (value) =>
+                  value === ""
+                    ? ""
+                    : String(
+                        Number((Number(value) * ratio).toFixed(current.digits)),
+                      );
+                setDraft({
+                  min: convert(prices.min),
+                  max: convert(prices.max),
+                  currency,
+                });
                 setFilters(true);
               }}
             >
@@ -241,7 +250,7 @@ export function Catalog({
                 key={p.id}
                 p={p}
                 saved={saved(p)}
-                {...{ save, add, inspect }}
+                {...{ save, add, inspect, currency }}
               />
             ))}
           </div>
@@ -275,23 +284,23 @@ export function Catalog({
           >
             <div className="two-col">
               <label>
-                Minimum (₹)
+                Minimum ({currency === "INR" ? "₹" : currency})
                 <input
                   type="number"
                   min="0"
                   max={draft.max || 99999999}
-                  step=".01"
+                  step={currency === "JPY" ? "1" : ".01"}
                   value={draft.min}
                   onChange={(e) => setDraft({ ...draft, min: e.target.value })}
                 />
               </label>
               <label>
-                Maximum (₹)
+                Maximum ({currency === "INR" ? "₹" : currency})
                 <input
                   type="number"
                   min={draft.min || 0}
                   max="99999999"
-                  step=".01"
+                  step={currency === "JPY" ? "1" : ".01"}
                   value={draft.max}
                   onChange={(e) => setDraft({ ...draft, max: e.target.value })}
                 />

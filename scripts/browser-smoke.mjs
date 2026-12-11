@@ -54,19 +54,33 @@ try {
       await page.getByLabel(label, { exact: true }).fill(value);
   };
   const verifyHero = async () => {
-    const ratio = await page.locator(".hero-photo img").evaluate((img) => {
+    const view = await page.locator(".hero-photo img").evaluate(async (img) => {
+      await img.decode();
       const box = img.getBoundingClientRect();
-      return Math.abs(
-        box.width / box.height - img.naturalWidth / img.naturalHeight,
-      );
+      const frame = img.closest("button").getBoundingClientRect();
+      return {
+        ratio: Math.abs(
+          box.width / box.height - img.naturalWidth / img.naturalHeight,
+        ),
+        fits:
+          box.width > 0 &&
+          box.height > 0 &&
+          box.left >= frame.left - 1 &&
+          box.right <= frame.right + 1 &&
+          box.top >= frame.top - 1 &&
+          box.bottom <= frame.bottom + 1,
+      };
     });
-    assert.ok(ratio < 0.01, "Hero photo preserves its natural proportions");
+    assert.ok(
+      view.ratio < 0.01 && view.fits,
+      "The whole print fits the hero in its natural proportions",
+    );
   };
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto(origin);
   await page.locator(".product").first().waitFor();
   await page.evaluate(() => document.fonts.ready);
-  assert.equal(await page.locator(".product").count(), 6);
+  assert.equal(await page.locator(".product").count(), 9);
   const petal = page.locator(".brand-link .crest i").first();
   assert.equal(
     await page
@@ -106,6 +120,8 @@ try {
   );
   if (capture) await page.screenshot({ path: screenshot("shop-desktop") });
   await verifyHero();
+  await page.setViewportSize({ width: 485, height: 820 });
+  await verifyHero();
   await page.setViewportSize({ width: 390, height: 844 });
   await verifyHero();
   assert.equal(
@@ -114,6 +130,17 @@ try {
   );
   if (capture) await page.screenshot({ path: screenshot("shop-mobile") });
   await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.getByRole("button", { name: "Shop paintings" }).click();
+  await page.waitForURL("**/#paintings");
+  await page.reload();
+  await page.waitForFunction(
+    () => document.querySelectorAll(".product").length === 3,
+  );
+  await page
+    .getByRole("button", { name: "View featured painting: Reed Water" })
+    .click();
+  await page.getByRole("dialog").getByText("18 × 12 cm, unframed").waitFor();
+  await page.getByRole("button", { name: "Close dialog" }).click();
   await page.route("**/api/catalog?**", (route) =>
     route.fulfill({ status: 503, body: "Waking up" }),
   );
@@ -148,6 +175,14 @@ try {
     .getByRole("button", { name: "View Halo Paper Pendant", exact: true })
     .click();
   await page.getByRole("button", { name: "Add to bag", exact: true }).click();
+  const quickBag = page.getByRole("complementary", {
+    name: "Shopping bag summary",
+  });
+  await page.getByLabel("Shop currency").selectOption("USD");
+  await quickBag.getByText("$51.73", { exact: true }).waitFor();
+  await page.reload();
+  await quickBag.getByText("$51.73", { exact: true }).waitFor();
+  await page.getByLabel("Shop currency").selectOption("INR");
   await page.getByRole("button", { name: "View bag", exact: true }).click();
   await page.reload();
   await page.getByRole("heading", { name: "Halo Paper Pendant" }).waitFor();

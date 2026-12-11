@@ -2,6 +2,7 @@ import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { guard } from "./auth.js";
 import { one } from "./db.js";
 import { field, requireValue } from "./http.js";
+import { checkoutCurrencies, unitAmount } from "../../shared/pricing.mjs";
 
 export function paymentMode(settings) {
   if (settings.demoPayments) return "demo";
@@ -75,9 +76,16 @@ export function razorpay(settings) {
     );
     return response.json();
   }
-  async function createStripeCheckout(amount, attemptId, items, userId) {
+  async function createStripeCheckout(
+    amount,
+    attemptId,
+    items,
+    userId,
+    currency = "INR",
+  ) {
     const form = new URLSearchParams();
     form.set("mode", "payment");
+    form.set("adaptive_pricing[enabled]", "false");
     form.set(
       "success_url",
       settings.origin.replace(/\/$/, "") +
@@ -91,10 +99,13 @@ export function razorpay(settings) {
     form.set("metadata[attempt_id]", attemptId);
     form.set("metadata[user_id]", userId);
     items.forEach((item, index) => {
-      form.set(`line_items[${index}][price_data][currency]`, "inr");
+      form.set(
+        `line_items[${index}][price_data][currency]`,
+        currency.toLowerCase(),
+      );
       form.set(
         `line_items[${index}][price_data][unit_amount]`,
-        String(item.price),
+        String(item.charge_price ?? item.price),
       );
       form.set(
         `line_items[${index}][price_data][product_data][name]`,
@@ -107,7 +118,7 @@ export function razorpay(settings) {
       session.id &&
         /^cs_test_[a-zA-Z0-9]+$/.test(session.id) &&
         session.amount_total === amount &&
-        session.currency === "inr" &&
+        session.currency === currency.toLowerCase() &&
         typeof session.url === "string" &&
         session.url.startsWith("https://checkout.stripe.com/"),
       502,
@@ -119,9 +130,9 @@ export function razorpay(settings) {
     key: settings.razorKey,
     secret: settings.razorSecret,
     mode,
-    create: (amount, receipt, items, userId) =>
+    create: (amount, receipt, items, userId, currency = "INR") =>
       mode === "stripe-test"
-        ? createStripeCheckout(amount, receipt, items, userId)
+        ? createStripeCheckout(amount, receipt, items, userId, currency)
         : request("orders", { amount, currency: "INR", receipt }),
     payment: (id) => request("payments/" + encodeURIComponent(id)),
     stripeSession: (id) =>
@@ -156,7 +167,7 @@ async function completeAttempt(
   );
   for (const item of attempt.items) {
     await tx.query(
-      "INSERT INTO order_items(order_id,product_id,owner_id,name,image,price,quantity) VALUES($1,$2,$3,$4,$5,$6,$7)",
+      "INSERT INTO order_items(order_id,product_id,owner_id,name,image,price,quantity,charge_price) VALUES($1,$2,$3,$4,$5,$6,$7,$8)",
       [
         id,
         item.id,
@@ -165,6 +176,7 @@ async function completeAttempt(
         item.image,
         item.price,
         item.quantity,
+        item.charge_price ?? item.price,
       ],
     );
     const current = await one(
@@ -188,6 +200,12 @@ async function completeAttempt(
 export function paymentRoutes(app, db, gateway) {
   app.post("/api/checkout", guard(), async (req, res) => {
     const user = req.user.id;
+    const currency = req.body?.currency ?? "INR";
+    requireValue(
+      checkoutCurrencies(gateway.mode).includes(currency),
+      400,
+      "This currency is unavailable for checkout.",
+    );
     const address = req.body?.delivery;
     requireValue(
       address && typeof address === "object",
@@ -227,9 +245,17 @@ export function paymentRoutes(app, db, gateway) {
       ).rows;
       requireValue(items.length, 400, "Add a piece to your bag first.");
       const amount = items.reduce((sum, i) => sum + i.price * i.quantity, 0);
+      if (currency !== "INR") {
+        for (const item of items)
+          item.charge_price = unitAmount(item.price, currency);
+      }
+      const chargeAmount = items.reduce(
+        (sum, i) => sum + (i.charge_price ?? i.price) * i.quantity,
+        0,
+      );
       requireValue(
         req.body.expectedAmount === undefined ||
-          req.body.expectedAmount === amount,
+          req.body.expectedAmount === chargeAmount,
         409,
         "Your bag total has changed. Review the updated total before paying.",
       );
@@ -247,8 +273,8 @@ export function paymentRoutes(app, db, gateway) {
             : "razorpay";
       const existing = await one(
         tx,
-        "SELECT a.* FROM checkout_attempts a LEFT JOIN orders o ON o.attempt_id=a.id WHERE a.user_id=$1 AND a.items=$2::jsonb AND o.id IS NULL AND (CASE WHEN left(a.provider_order,11)='demo_order_' THEN 'demo' WHEN left(a.provider_order,8)='cs_test_' THEN 'stripe-test' ELSE 'razorpay' END)=$3 AND a.delivery=$4::jsonb AND a.created_at>now()-interval '15 minutes' ORDER BY a.created_at DESC LIMIT 1",
-        [user, snapshot, provider, JSON.stringify(delivery)],
+        "SELECT a.* FROM checkout_attempts a LEFT JOIN orders o ON o.attempt_id=a.id WHERE a.user_id=$1 AND a.items=$2::jsonb AND o.id IS NULL AND (CASE WHEN left(a.provider_order,11)='demo_order_' THEN 'demo' WHEN left(a.provider_order,8)='cs_test_' THEN 'stripe-test' ELSE 'razorpay' END)=$3 AND a.delivery=$4::jsonb AND a.currency=$5 AND a.created_at>now()-interval '15 minutes' ORDER BY a.created_at DESC LIMIT 1",
+        [user, snapshot, provider, JSON.stringify(delivery), currency],
       );
       if (existing) return existing;
       const id = randomUUID();
@@ -259,7 +285,7 @@ export function paymentRoutes(app, db, gateway) {
               amount,
               currency: "INR",
             }
-          : await gateway.create(amount, id, items, user);
+          : await gateway.create(chargeAmount, id, items, user, currency);
       if (gateway.mode !== "demo" && gateway.mode !== "stripe-test")
         requireValue(
           order.id && order.amount === amount && order.currency === "INR",
@@ -268,16 +294,25 @@ export function paymentRoutes(app, db, gateway) {
         );
       return one(
         tx,
-        "INSERT INTO checkout_attempts(id,user_id,provider_order,amount,items,delivery) VALUES($1,$2,$3,$4,$5::jsonb,$6::jsonb) RETURNING *",
-        [id, user, order.id, amount, snapshot, JSON.stringify(delivery)],
+        "INSERT INTO checkout_attempts(id,user_id,provider_order,amount,items,delivery,currency,charge_amount) VALUES($1,$2,$3,$4,$5::jsonb,$6::jsonb,$7,$8) RETURNING *",
+        [
+          id,
+          user,
+          order.id,
+          amount,
+          snapshot,
+          JSON.stringify(delivery),
+          currency,
+          chargeAmount,
+        ],
       );
     });
     if (gateway.mode === "stripe-test") {
       const session = await gateway.stripeSession(attempt.provider_order);
       requireValue(
         session.id === attempt.provider_order &&
-          session.amount_total === attempt.amount &&
-          session.currency === "inr" &&
+          session.amount_total === (attempt.charge_amount ?? attempt.amount) &&
+          session.currency === attempt.currency.toLowerCase() &&
           (session.payment_status === "paid" ||
             (typeof session.url === "string" &&
               session.url.startsWith("https://checkout.stripe.com/"))),
@@ -289,16 +324,16 @@ export function paymentRoutes(app, db, gateway) {
         session_id: session.id,
         checkout_url: session.url,
         paid: session.payment_status === "paid",
-        amount: attempt.amount,
-        currency: "INR",
+        amount: attempt.charge_amount ?? attempt.amount,
+        currency: attempt.currency,
       });
       return;
     }
     res.json({
       order_id: attempt.provider_order,
       key: gateway.key,
-      amount: attempt.amount,
-      currency: "INR",
+      amount: attempt.charge_amount ?? attempt.amount,
+      currency: attempt.currency,
       demo: gateway.mode === "demo",
     });
   });
@@ -370,8 +405,8 @@ export function paymentRoutes(app, db, gateway) {
           session.client_reference_id === attempt.id &&
           session.metadata?.attempt_id === attempt.id &&
           session.metadata?.user_id === req.user.id &&
-          session.amount_total === attempt.amount &&
-          session.currency === "inr" &&
+          session.amount_total === (attempt.charge_amount ?? attempt.amount) &&
+          session.currency === attempt.currency.toLowerCase() &&
           typeof payment === "string" &&
           payment.length <= 255,
         409,

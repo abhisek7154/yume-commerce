@@ -6,6 +6,7 @@ import { catalogRoutes } from "./catalog.js";
 import { bagRoutes } from "./bag.js";
 import { orderRoutes } from "./orders.js";
 import { paymentMode, paymentRoutes, razorpay } from "./payments.js";
+import { checkoutCurrencies } from "../../shared/pricing.mjs";
 
 export function createApp(db, settings, gateway = razorpay(settings)) {
   const app = express();
@@ -25,6 +26,7 @@ export function createApp(db, settings, gateway = razorpay(settings)) {
     res.json({
       demoAccounts: settings.demo,
       paymentMode: gateway.mode || paymentMode(settings),
+      currencies: checkoutCurrencies(gateway.mode || paymentMode(settings)),
     }),
   );
   authRoutes(app, db, settings);

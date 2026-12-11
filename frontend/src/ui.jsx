@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { X, Heart, Plus, ShoppingBag, Minus, Trash2 } from "lucide-react";
 import { imageSource, money } from "./api.js";
+import { cartAmount, unitAmount } from "../../shared/pricing.mjs";
 
 export function Brand() {
   return (
@@ -114,7 +115,14 @@ export function Empty({ icon: Icon = ShoppingBag, title, detail, action, go }) {
     </section>
   );
 }
-export function ProductCard({ p, saved, save, inspect, add }) {
+export function ProductCard({
+  p,
+  saved,
+  save,
+  inspect,
+  add,
+  currency = "INR",
+}) {
   return (
     <article className="product">
       <div className="product-photo">
@@ -153,7 +161,7 @@ export function ProductCard({ p, saved, save, inspect, add }) {
           <p className="material">{p.material}</p>
         </div>
         <div className="price-col">
-          <b>{money(p.price)}</b>
+          <b>{money(unitAmount(p.price, currency), currency)}</b>
           <button
             className="quick-add"
             data-feedback="add"
@@ -178,8 +186,9 @@ export function Bag({
   paymentMode,
   guest,
   user,
+  currency = "INR",
 }) {
-  const total = bag.reduce((s, p) => s + p.quantity * p.price, 0);
+  const total = cartAmount(bag, currency);
   if (!bag.length && !retry)
     return (
       <Empty
@@ -198,7 +207,7 @@ export function Bag({
             <div className="bag-detail">
               <small>{p.category}</small>
               <h3>{p.name}</h3>
-              <p>{money(p.price)}</p>
+              <p>{money(unitAmount(p.price, currency), currency)}</p>
               <div className="quantity">
                 <IconButton
                   label={"Decrease " + p.name + " quantity"}
@@ -218,7 +227,9 @@ export function Bag({
               </div>
             </div>
             <div className="bag-end">
-              <b>{money(p.quantity * p.price)}</b>
+              <b>
+                {money(p.quantity * unitAmount(p.price, currency), currency)}
+              </b>
               <IconButton
                 label={"Remove " + p.name}
                 disabled={working}
@@ -242,7 +253,7 @@ export function Bag({
         <h2>Order summary</h2>
         <div>
           <span>Subtotal</span>
-          <b>{money(total)}</b>
+          <b>{money(total, currency)}</b>
         </div>
         <div>
           <span>Delivery</span>
@@ -250,7 +261,7 @@ export function Bag({
         </div>
         <div className="total">
           <b>Total</b>
-          <b>{money(total)}</b>
+          <b>{money(total, currency)}</b>
         </div>
         <button
           className="primary full"

@@ -3,6 +3,7 @@ import { one } from "./db.js";
 import { guard } from "./auth.js";
 import { categories } from "./seed.js";
 import { field, integer, requireValue } from "./http.js";
+import { prices } from "../../shared/pricing.mjs";
 
 export function catalogRoutes(app, db, settings) {
   const manage = guard("sales", "admin");
@@ -20,7 +21,19 @@ export function catalogRoutes(app, db, settings) {
       .send(Buffer.from(photo.bytes));
   });
   app.get("/api/catalog", async (req, res) => {
-    const { q = "", category, min, max, sort = "featured" } = req.query;
+    const {
+      q = "",
+      category,
+      min,
+      max,
+      sort = "featured",
+      currency = "INR",
+    } = req.query;
+    requireValue(
+      typeof currency === "string" && Object.hasOwn(prices, currency),
+      400,
+      "Unknown currency.",
+    );
     const filters = ["active"],
       args = [];
     const param = (value) => {
@@ -55,7 +68,12 @@ export function catalogRoutes(app, db, settings) {
           "Enter a valid price in rupees.",
         );
         filters.push(
-          "price::bigint " + op + " " + param(Math.round(Number(value) * 100)),
+          "GREATEST(1, ROUND(price * " +
+            param(prices[currency].multiplier) +
+            "::numeric)) " +
+            op +
+            " " +
+            param(Math.round(Number(value) * 10 ** prices[currency].digits)),
         );
       }
     }

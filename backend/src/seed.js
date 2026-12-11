@@ -108,7 +108,7 @@ export async function seed(db, settings) {
     for (const [i, piece] of pieces.entries()) {
       const { name, category, material, description, price, image } = piece;
       await tx.query(
-        "INSERT INTO products(id,owner_id,name,category,material,description,price,image,position) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)",
+        "INSERT INTO products(id,owner_id,name,category,material,description,price,image,position,dimensions) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",
         [
           randomUUID(),
           i === 4 ? curator : studio,
@@ -119,6 +119,7 @@ export async function seed(db, settings) {
           price,
           image,
           i + 1,
+          piece.dimensions || "",
         ],
       );
     }

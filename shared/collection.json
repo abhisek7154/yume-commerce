@@ -46,5 +46,32 @@
     "description": "A rounded shade and compact base in glossy rust red. A warm pool of light for a bedside or a desk.",
     "price": 620000,
     "image": "/images/dome.webp"
+  },
+  {
+    "name": "Reed Water",
+    "category": "Paintings",
+    "material": "Digital art print",
+    "dimensions": "18 × 12 cm, unframed",
+    "description": "Indigo foothills recede into lavender mist. A few dry reeds lean over the river where the last light catches the water. A digitally created landscape from Yume studio.",
+    "price": 89000,
+    "image": "/images/reed-water.webp"
+  },
+  {
+    "name": "Winter Quince",
+    "category": "Paintings",
+    "material": "Digital art print",
+    "dimensions": "12 × 18 cm, unframed",
+    "description": "Vermilion blossoms open on a dark, crooked quince branch. Small buds and warm washes of colour leave much of the sheet quiet. A digitally created botanical study from Yume studio.",
+    "price": 79000,
+    "image": "/images/winter-quince.webp"
+  },
+  {
+    "name": "Indigo Tide",
+    "category": "Paintings",
+    "material": "Digital art print",
+    "dimensions": "15 × 15 cm, unframed",
+    "description": "Blue-green water breaks against charcoal-coloured rock. A diagonal of white foam crosses the square composition. A digitally created coastal study from Yume studio.",
+    "price": 85000,
+    "image": "/images/indigo-tide.webp"
   }
 ]

@@ -19,6 +19,7 @@ import "@fontsource/instrument-serif/latin-400-italic.css";
 import "./style.css";
 import { api, imageSource, money, loadCheckout } from "./api.js";
 import { accountBag, readGuestCart, updateGuestCart } from "./guestCart.js";
+import { cartAmount, unitAmount, prices } from "../../shared/pricing.mjs";
 import { Catalog, categories } from "./Catalog.jsx";
 import { Studio } from "./Studio.jsx";
 import { Account } from "./Account.jsx";
@@ -35,13 +36,24 @@ import {
 const emptyBag = { cart: [], wishlist: [] };
 const route = () => {
   if (location.pathname === "/admin") return "admin";
-  return ["shop", "wishlist", "bag", "studio", "orders"].includes(
+  return ["shop", "paintings", "wishlist", "bag", "studio", "orders"].includes(
     location.hash.slice(1),
   )
     ? location.hash.slice(1)
     : "shop";
 };
 function App() {
+  const [availableCurrencies, setAvailableCurrencies] = useState(["INR"]);
+  const [preferredCurrency, setPreferredCurrency] = useState(() => {
+    try {
+      return localStorage.getItem("yume.currency") || "INR";
+    } catch {
+      return "INR";
+    }
+  });
+  const currency = availableCurrencies.includes(preferredCurrency)
+    ? preferredCurrency
+    : "INR";
   const canVibrate =
     typeof navigator.vibrate === "function" && navigator.maxTouchPoints > 0;
   const [touchFeedback, setTouchFeedback] = useState(() => {
@@ -64,7 +76,9 @@ function App() {
     [account, setAccount] = useState(false),
     [mobile, setMobile] = useState(false);
   const [categoryMenu, setCategoryMenu] = useState(false),
-    [selection, setSelection] = useState(null),
+    [selection, setSelection] = useState(() =>
+      location.hash === "#paintings" ? { category: "Paintings" } : null,
+    ),
     [searchSignal, setSearchSignal] = useState(0);
   const [piece, setPiece] = useState(null),
     [choice, setChoice] = useState(1),
@@ -92,6 +106,11 @@ function App() {
         .then((s) => {
           setDemo(s.demoAccounts);
           setPaymentMode(s.paymentMode);
+          setAvailableCurrencies(
+            (s.currencies || ["INR"]).filter((code) =>
+              Object.hasOwn(prices, code),
+            ),
+          );
         })
         .catch(() => {});
     }
@@ -115,11 +134,20 @@ function App() {
         })
         .finally(() => setReady(true));
     else setReady(true);
-    const changed = () => {
+    const changed = (event) => {
       setPage(route());
       setCategoryMenu(false);
       setMobile(false);
-      window.scrollTo(0, 0);
+      if (location.hash === "#paintings")
+        setSelection({ category: "Paintings" });
+      else if (
+        event.oldURL?.endsWith("#paintings") &&
+        location.hash === "#shop"
+      )
+        setSelection((current) =>
+          current?.category === "Paintings" ? { category: "" } : current,
+        );
+      if (location.hash !== "#paintings") window.scrollTo(0, 0);
     };
     window.addEventListener("hashchange", changed);
     window.addEventListener("popstate", changed);
@@ -184,7 +212,7 @@ function App() {
     setPiece(null);
   }
   function collection(c = "") {
-    go("shop");
+    go(c === "Paintings" ? "paintings" : "shop");
     setSearchSignal(0);
     setSelection({ category: c });
   }
@@ -358,14 +386,16 @@ function App() {
         method: "POST",
         body: {
           delivery,
-          expectedAmount: bag.cart.reduce(
-            (sum, p) => sum + p.quantity * p.price,
-            0,
-          ),
+          currency,
+          expectedAmount: cartAmount(bag.cart, currency),
         },
       });
       if (order.demo) {
-        setDemoPayment({ orderId: order.order_id, amount: order.amount });
+        setDemoPayment({
+          orderId: order.order_id,
+          amount: order.amount,
+          currency: order.currency,
+        });
         setDemoMethod("upi");
         release();
         return;
@@ -443,11 +473,14 @@ function App() {
     else signIn(null);
   }
   const count = bag.cart.reduce((s, p) => s + p.quantity, 0);
+  const showBottomBag =
+    count > 0 && ["shop", "paintings", "wishlist"].includes(page);
   const shared = {
     saved,
     save: (p) => action("wishlist", p),
     add: (p) => action("cart", p, 1),
     inspect,
+    currency,
   };
   return (
     <>
@@ -461,12 +494,36 @@ function App() {
       >
         Skip to content
       </a>
-      <div className="announcement">Where dreams meet everyday essentials.</div>
+      <div className="announcement">
+        <span>Where dreams meet everyday essentials.</span>
+        {availableCurrencies.length > 1 && (
+          <label className="currency-switch">
+            <select
+              aria-label="Shop currency"
+              value={currency}
+              disabled={working}
+              onChange={(e) => {
+                setPreferredCurrency(e.target.value);
+                try {
+                  localStorage.setItem("yume.currency", e.target.value);
+                } catch {}
+              }}
+            >
+              {availableCurrencies.map((code) => (
+                <option key={code} value={code}>
+                  {code}
+                </option>
+              ))}
+            </select>
+            <ChevronDown size={12} aria-hidden="true" />
+          </label>
+        )}
+      </div>
       <header className="masthead shell">
         <HomeBrand
           onHome={() => {
             go("shop");
-            setSelection(null);
+            setSelection({ category: "", scroll: false });
             setSearchSignal(0);
             window.scrollTo(0, 0);
           }}
@@ -557,11 +614,12 @@ function App() {
         </nav>
       )}
       <main id="main-content" tabIndex={-1}>
-        {page === "shop" ? (
+        {page === "shop" || page === "paintings" ? (
           <Catalog
             key={revision}
             {...shared}
             {...{ selection, searchSignal }}
+            onCategory={collection}
           />
         ) : (
           <div className="inner-page shell">
@@ -597,6 +655,7 @@ function App() {
                       shop={() => collection()}
                       retry={!!sessionStorage.getItem(pendingKey)}
                       paymentMode={paymentMode}
+                      currency={currency}
                     />
                   </>
                 ) : bag.wishlist.length ? (
@@ -606,6 +665,7 @@ function App() {
                         key={p.id}
                         p={p}
                         saved
+                        currency={currency}
                         {...{ save: shared.save, add: shared.add, inspect }}
                       />
                     ))}
@@ -767,7 +827,9 @@ function App() {
             <div>
               <p className="type">{piece.category}</p>
               <h2>{piece.name}</h2>
-              <p className="piece-price">{money(piece.price)}</p>
+              <p className="piece-price">
+                {money(unitAmount(piece.price, currency), currency)}
+              </p>
               <p>{piece.description}</p>
               <dl>
                 <dt>
@@ -840,7 +902,7 @@ function App() {
           </p>
           <div className="demo-payment-total">
             <span>Demo order total</span>
-            <strong>{money(demoPayment.amount)}</strong>
+            <strong>{money(demoPayment.amount, demoPayment.currency)}</strong>
           </div>
           <fieldset className="demo-payment-methods">
             <legend>Choose a simulated payment method</legend>
@@ -886,26 +948,37 @@ function App() {
             >
               {working
                 ? "Completing demo…"
-                : `Pay ${money(demoPayment.amount)} (demo)`}
+                : `Pay ${money(demoPayment.amount, demoPayment.currency)} (demo)`}
             </button>
           </div>
         </Modal>
       )}
-      {toast && (
+      {showBottomBag && (
+        <aside className="bottom-bag" aria-label="Shopping bag summary">
+          <ShoppingBag size={20} aria-hidden="true" />
+          <div>
+            <span role="status">
+              {toastBag && toast
+                ? toast
+                : `${count} ${count === 1 ? "item" : "items"} in your bag`}
+            </span>
+            <strong>{money(cartAmount(bag.cart, currency), currency)}</strong>
+          </div>
+          <button
+            className="bottom-bag-action"
+            onClick={() => {
+              setToast("");
+              go("bag");
+            }}
+          >
+            View bag
+          </button>
+        </aside>
+      )}
+      {toast && !(toastBag && showBottomBag) && (
         <div className="toast" role="status">
           <Check size={16} />
           {toast}
-          {toastBag && page !== "bag" && (
-            <button
-              className="toast-bag"
-              onClick={() => {
-                setToast("");
-                go("bag");
-              }}
-            >
-              View bag
-            </button>
-          )}
           <IconButton label="Dismiss notification" onClick={() => setToast("")}>
             <X size={14} />
           </IconButton>

@@ -90,12 +90,12 @@ export function Orders({ rows, admin, update }) {
                 {p.name}
                 <small>Quantity {p.quantity}</small>
               </span>
-              <b>{money(p.price * p.quantity)}</b>
+              <b>{money(p.price * p.quantity, o.currency)}</b>
             </div>
           ))}
           <div className="order-total">
             <span>Order total</span>
-            <b>{money(o.total)}</b>
+            <b>{money(o.total, o.currency)}</b>
           </div>
           {o.delivery && (
             <details className="order-delivery">

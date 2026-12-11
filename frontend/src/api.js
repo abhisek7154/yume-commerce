@@ -1,12 +1,7 @@
 const base = (import.meta.env.VITE_API_BASE || "/api").replace(/\/$/, "");
 export const imageSource = (image) =>
   image?.startsWith("/api/images/") ? base + image.slice(4) : image;
-export const money = (paise) =>
-  new Intl.NumberFormat("en-IN", {
-    style: "currency",
-    currency: "INR",
-    maximumFractionDigits: paise % 100 ? 2 : 0,
-  }).format(paise / 100);
+export { formatAmount as money } from "../../shared/pricing.mjs";
 export async function api(path, options = {}) {
   const token = sessionStorage.getItem("yume.token");
   const response = await fetch(base + path, {
