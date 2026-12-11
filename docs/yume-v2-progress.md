@@ -22,7 +22,7 @@ Status values: Not started, In progress, Implemented locally, Tested locally, De
 | 12. Mobile and accessibility | In progress | Existing browser smoke tests cover desktop/mobile layout, reduced motion, navigation, shopping, and checkout flows. More viewport coverage, screen-reader review, and responsive dashboard testing remain. |
 | 13. Security and reliability | In progress | Password hashing, expiring/revocable sessions, backend role checks, rate limits, security headers, parameterized queries, upload validation, and demo-only payment enforcement exist. Audit trails, expanded abuse tests, and pagination remain. |
 | 14. Performance and SEO | In progress | Production bundle builds and image assets are optimized. Dynamic metadata, product routes/schema, sitemap/robots, Lighthouse measurements, and further query/performance work remain. |
-| 15. Production deployment | In progress | Commit `47675d5` is deployed to Vercel production and the deployment is Ready; the production alias serves the updated bundle. The Render API was healthy but previously reported `stripe-test`. The demo-only payment changes are local and must be deployed and verified. |
+| 15. Production deployment | In progress | Commit `21b42fa` is Ready on Vercel production and the production alias points to it. The Render API is healthy but still reports `stripe-test`; the backend deploy has not activated and cannot be triggered with the available Render tooling. |
 | 16. Automated testing | In progress | Backend tests cover demo outcomes, attempts, idempotency, provider-disable enforcement and simulated refunds. Production build and browser smoke cover demo checkout and admin refunds. Inventory concurrency, CMS, returns, and remaining user workflows need coverage. |
 
 ## Deployed slice
@@ -30,7 +30,7 @@ Status values: Not started, In progress, Implemented locally, Tested locally, De
 | Feature | Files | Local verification | Deployment |
 | --- | --- | --- | --- |
 | Live painting hero carousel, pause/resume, slide indicators, touch swipe, off-screen pause, reduced-motion fallback | `frontend/src/PrintRoom.jsx`, `frontend/src/style.css`, `scripts/browser-smoke.mjs` | `npm run build`; `npm run test:browser` | Vercel production deployment `frontend-oyevv7vdc`; production alias serves its bundle. |
-| Demo-only payment mode, persisted payment attempts/outcomes, buyer/admin history and simulated refunds | `backend/src/payments.js`, `backend/src/schema.sql`, `frontend/src/main.jsx`, `frontend/src/Studio.jsx` | `npm test` (12/12); `npm run build`; `npm run test:browser` | Not deployed; production still needs demo-mode verification. |
+| Demo-only payment mode, persisted payment attempts/outcomes, buyer/admin history and simulated refunds | `backend/src/payments.js`, `backend/src/schema.sql`, `frontend/src/main.jsx`, `frontend/src/Studio.jsx` | `npm test` (12/12); `npm run build`; `npm run test:browser` | Frontend is deployed on Vercel; backend is pending Render deployment and production mode verification. |
 
 ## Next implementation order
 

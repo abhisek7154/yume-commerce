@@ -14,7 +14,7 @@ Yume is a Japanese-inspired design shop with separate buyer, seller and administ
 | [GitHub repository](https://github.com/abhisek7154/yume-commerce) | Application, source assets, tests and milestone history |
 | [Feature pull request](https://github.com/abhisek7154/yume-commerce/pull/1) | Implementation and review history |
 | Vercel frontend | [Live storefront](https://frontend-five-lemon-70.vercel.app/) connected to the Render API. |
-| Render API | [Live API health](https://yume-commerce-api.onrender.com/api/health). The deployed API reports its checkout mode at [/api/settings](https://yume-commerce-api.onrender.com/api/settings). The current production deployment predates the demo-only payment changes. |
+| Render API | [Live API health](https://yume-commerce-api.onrender.com/api/health). The current API still reports `stripe-test` at [/api/settings](https://yume-commerce-api.onrender.com/api/settings); the demo-only backend update is committed but not yet deployed to Render. |
 | [Implementation report](docs/implementation-report.md) | Feature details, verification, challenges and limitations |
 
 ## Run locally
