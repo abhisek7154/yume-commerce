@@ -122,9 +122,10 @@ export function ProductCard({
   inspect,
   add,
   currency = "INR",
+  reveal = false,
 }) {
   return (
-    <article className="product">
+    <article className={"product" + (reveal ? " catalog-reveal" : "")}>
       <div className="product-photo">
         <button
           className="photo-link"

@@ -10,6 +10,11 @@ import {
   X,
   Check,
   Plus,
+  CreditCard,
+  Smartphone,
+  Landmark,
+  Wallet,
+  Truck,
 } from "lucide-react";
 import "@fontsource/dm-sans/latin-400.css";
 import "@fontsource/dm-sans/latin-500.css";
@@ -45,6 +50,38 @@ const demoQrPattern = [
   "111001111",
   "100111001",
   "111010111",
+];
+const demoPaymentMethods = [
+  {
+    value: "upi",
+    label: "UPI",
+    icon: Smartphone,
+    brands: ["UPI", "Google Pay", "PhonePe"],
+  },
+  {
+    value: "card",
+    label: "Credit or debit card",
+    icon: CreditCard,
+    brands: ["VISA", "Mastercard", "AMEX", "RuPay"],
+  },
+  {
+    value: "netbanking",
+    label: "Net banking",
+    icon: Landmark,
+    brands: ["Bank transfer"],
+  },
+  {
+    value: "wallet",
+    label: "Digital wallet",
+    icon: Wallet,
+    brands: ["Apple Pay", "Google Pay"],
+  },
+  {
+    value: "cod",
+    label: "Cash on delivery",
+    icon: Truck,
+    brands: ["Simulated only"],
+  },
 ];
 const route = () => {
   if (location.pathname === "/admin") return "admin";
@@ -934,7 +971,9 @@ function App() {
             <strong>DEMO PAYMENT — No real money will be deducted.</strong>
             <br />
             No provider is contacted, no payment details are collected, and no
-            money or cash-on-delivery commitment is made.
+            money or cash-on-delivery commitment is made. Payment brand names
+            below are previews only; Stripe and other payment services are not
+            connected.
           </p>
           <div className="demo-payment-total">
             <span>Demo order total</span>
@@ -974,26 +1013,37 @@ function App() {
           )}
           <fieldset className="demo-payment-methods">
             <legend>Choose a simulated payment method</legend>
-            {[
-              ["upi", "UPI"],
-              ["card", "Credit or debit card"],
-              ["netbanking", "Net banking"],
-              ["wallet", "Digital wallet"],
-              ["cod", "Cash on delivery"],
-            ].map(([value, label]) => (
-              <label key={value}>
-                <input
-                  type="radio"
-                  name="demo-payment-method"
-                  value={value}
-                  checked={demoMethod === value}
-                  onChange={() => setDemoMethod(value)}
-                  disabled={working}
-                />
-                <span>{label}</span>
-                <small>Demo only</small>
-              </label>
-            ))}
+            {demoPaymentMethods.map(
+              ({ value, label, icon: MethodIcon, brands }) => (
+                <label
+                  className={demoMethod === value ? "selected" : ""}
+                  key={value}
+                >
+                  <input
+                    type="radio"
+                    name="demo-payment-method"
+                    value={value}
+                    checked={demoMethod === value}
+                    onChange={() => setDemoMethod(value)}
+                    disabled={working}
+                  />
+                  <span className="demo-method-icon" aria-hidden="true">
+                    <MethodIcon size={18} />
+                  </span>
+                  <span className="demo-method-copy">
+                    <strong>{label}</strong>
+                    <span className="demo-payment-brands">
+                      {brands.map((brand) => (
+                        <span className="demo-payment-brand" key={brand}>
+                          {brand}
+                        </span>
+                      ))}
+                    </span>
+                  </span>
+                  <small>Demo only</small>
+                </label>
+              ),
+            )}
           </fieldset>
           <label className="demo-scenario">
             Simulated outcome

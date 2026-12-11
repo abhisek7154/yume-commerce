@@ -76,6 +76,10 @@ export function PrintRoom({ inspect, onCategory, currency, revision }) {
     prints.findIndex((p) => p.id === selected),
   );
   const print = prints[index];
+  const headline = print?.name?.trim() || "The print room.";
+  const headlineWords = headline.split(/\s+/);
+  const headlineLead = headlineWords.slice(0, -1).join(" ");
+  const headlineAccent = headlineWords[headlineWords.length - 1];
   const isPlaying =
     prints.length > 1 && inView && visible && !reducedMotion && !paused;
   useEffect(() => {
@@ -119,9 +123,13 @@ export function PrintRoom({ inspect, onCategory, currency, revision }) {
       ref={hero}
     >
       <div className="hero-copy">
-        <div className="eyebrow">Yume studio</div>
-        <h1 id="hero-title">
-          The print <em>room.</em>
+        <div className="eyebrow">
+          <span className="rule" />
+          {print ? "Featured " + print.category.toLowerCase() : "Yume studio"}
+        </div>
+        <h1 id="hero-title" key={print?.id}>
+          {headlineLead && <>{headlineLead} </>}
+          <em>{headlineAccent}</em>
         </h1>
         <p>
           {print?.description?.match(/^[^.!?]+[.!?]?/)?.[0] ||

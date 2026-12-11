@@ -14,7 +14,7 @@ Yume is a Japanese-inspired design shop with separate buyer, seller and administ
 | [GitHub repository](https://github.com/abhisek7154/yume-commerce) | Application, source assets, tests and milestone history |
 | [Feature pull request](https://github.com/abhisek7154/yume-commerce/pull/1) | Implementation and review history |
 | Vercel frontend | [Live storefront](https://frontend-five-lemon-70.vercel.app/) connected to the Render API. |
-| Render API | [Live API health](https://yume-commerce-api.onrender.com/api/health). The current API still reports `stripe-test` at [/api/settings](https://yume-commerce-api.onrender.com/api/settings); the demo-only backend update is committed but not yet deployed to Render. |
+| Render API | [Live API health](https://yume-commerce-api.onrender.com/api/health). The deployed API reports `paymentMode: "demo"` at [/api/settings](https://yume-commerce-api.onrender.com/api/settings). |
 | [Implementation report](docs/implementation-report.md) | Feature details, verification, challenges and limitations |
 
 ## Run locally
@@ -54,7 +54,7 @@ The local database runs through PGlite. On Render the API uses managed PostgreSQ
 | Inventory | Sellers can list paintings with a title, medium, dimensions, price and photograph. Configured Cloudinary installations use signed uploads. Otherwise the shop resizes the photograph and saves it with the listing in PostgreSQL. Admins manage the entire catalog. |
 | Wishlist and bag | Guests can add pieces, edit quantities and return to their bag on the same device. Signing in merges it with their account bag. Wishlists persist per account. |
 | International pricing | The header switcher remembers INR, USD, EUR, GBP or JPY on this device. The bag, filters and demo checkout use the selected currency. The shop uses fixed conversion factors based on the 10 December 2026 reference rates, with rounding per item. The factors are in [shared/pricing.mjs](shared/pricing.mjs). |
-| Checkout and fulfillment | Buyers review the server-priced bag and enter a delivery address. Saved addresses are private to the account, support multiple labels, and prefill the default at checkout. Demo checkout can simulate success, failure, pending, cancellation and timeout without provider calls or payment collection. Payment attempts, demo transaction references and simulated refunds are persisted. Admins can record shipment details and fulfillment progress. |
+| Checkout and fulfillment | Buyers review the server-priced bag and enter a delivery address. Saved addresses are private to the account, support multiple labels, and prefill the default at checkout. Demo checkout displays payment-method icons and sample brand names, and can simulate success, failure, pending, cancellation and timeout without contacting Stripe or another provider or collecting payment details. Payment attempts, demo transaction references and simulated refunds are persisted. Admins can record shipment details and fulfillment progress. |
 | Dashboards | Buyers see purchases and their payment history. Sellers see the lines they supplied. Admins view sales totals, manage accounts, update fulfillment and review demo payments/refunds. |
 | Hosting and verification | Vercel builds the frontend workspace. Render service and database definitions are in the root Blueprint. See the deployment table for live status. |
 

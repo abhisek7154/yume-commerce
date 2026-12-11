@@ -5,8 +5,9 @@ import {
   ChevronDown,
   X,
   SearchX,
+  ArrowUpRight,
 } from "lucide-react";
-import { api } from "./api.js";
+import { api, imageSource } from "./api.js";
 import { Empty, ProductCard, Modal, IconButton } from "./ui.jsx";
 
 import { categories, previewCatalog } from "./preview.js";
@@ -100,9 +101,97 @@ export function Catalog({
     setPrices({ min: "", max: "" });
     setSort("featured");
   };
+  useEffect(() => {
+    const targets = document.querySelectorAll(".catalog-reveal");
+    const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    if (!("IntersectionObserver" in window) || motion.matches) {
+      targets.forEach((target) => target.classList.add("is-visible"));
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) =>
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) {
+            entry.target.classList.add("is-visible");
+            observer.unobserve(entry.target);
+          }
+        }),
+      { threshold: 0.12, rootMargin: "0px 0px -24px 0px" },
+    );
+    targets.forEach((target) => observer.observe(target));
+    const showAll = (event) => {
+      if (event.matches) {
+        targets.forEach((target) => target.classList.add("is-visible"));
+        observer.disconnect();
+      }
+    };
+    motion.addEventListener("change", showAll);
+    return () => {
+      observer.disconnect();
+      motion.removeEventListener("change", showAll);
+    };
+  }, [category, products, query, prices]);
+  const editorialPieces =
+    products?.slice(0, 3).filter((product) => product.image) || [];
+  const showEditorial =
+    !category &&
+    !query.trim() &&
+    !prices.min &&
+    !prices.max &&
+    sort === "featured";
   return (
     <>
       <PrintRoom {...{ inspect, onCategory, currency, revision }} />
+      {showEditorial && editorialPieces.length > 0 && (
+        <section
+          className="editorial shell catalog-reveal"
+          aria-labelledby="editorial-title"
+        >
+          <div className="editorial-copy">
+            <span className="eyebrow">
+              <span className="rule" />
+              A Yume collection
+            </span>
+            <h2 id="editorial-title">
+              Find a little room for{" "}
+              <em>{editorialPieces[0].name}</em>
+            </h2>
+            <p>
+              Art and considered objects, gathered to bring a softer point of
+              view to the everyday.
+            </p>
+            <button
+              className="editorial-link"
+              onClick={() => onCategory("Paintings")}
+            >
+              Explore paintings <ArrowUpRight size={16} />
+            </button>
+          </div>
+          <div className="editorial-works" aria-label="Selected pieces">
+            {editorialPieces.map((piece, index) => (
+              <button
+                className={"editorial-work editorial-work-" + (index + 1)}
+                key={piece.id}
+                aria-label={"View " + piece.name}
+                onClick={() => inspect(piece)}
+              >
+                <span className="editorial-image">
+                  <img
+                    src={imageSource(piece.image)}
+                    alt=""
+                    loading="lazy"
+                    decoding="async"
+                  />
+                </span>
+                <span className="editorial-caption">
+                  <small>{piece.category}</small>
+                  <strong>{piece.name}</strong>
+                </span>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
       <section className="collection shell" id="collection" ref={section}>
         <div className="section-title">
           <div className="title-pair">
@@ -204,6 +293,7 @@ export function Catalog({
               <ProductCard
                 key={p.id}
                 p={p}
+                reveal
                 saved={saved(p)}
                 {...{ save, add, inspect, currency }}
               />

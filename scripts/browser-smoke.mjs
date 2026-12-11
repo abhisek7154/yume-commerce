@@ -161,6 +161,24 @@ try {
   );
   if (capture) await page.screenshot({ path: screenshot("shop-mobile") });
   await page.setViewportSize({ width: 1440, height: 1000 });
+  const editorialPiece = await page
+    .locator(".editorial-work")
+    .first()
+    .locator("strong")
+    .innerText();
+  assert.ok(
+    (await page.locator(".editorial h2").innerText()).includes(editorialPiece),
+    "The editorial headline reflects a live catalog piece",
+  );
+  await page.locator(".editorial-work").first().click();
+  await page.getByRole("dialog").waitFor();
+  await page.getByRole("button", { name: "Close dialog" }).click();
+  await page.locator(".editorial").evaluate((el) => {
+    el.scrollIntoView({ block: "center" });
+  });
+  await page.waitForFunction(() =>
+    document.querySelector(".editorial")?.classList.contains("is-visible"),
+  );
   await page.getByRole("button", { name: "Shop paintings" }).click();
   await page.waitForURL("**/#paintings");
   await page.reload();
@@ -213,6 +231,7 @@ try {
   await page.getByText("No pieces found").waitFor();
   await page.getByRole("button", { name: "Clear filters" }).click();
   await page
+    .locator("#collection")
     .getByRole("button", { name: "View Halo Paper Pendant", exact: true })
     .click();
   await page.getByRole("button", { name: "Add to bag", exact: true }).click();
@@ -295,6 +314,8 @@ try {
   await page
     .getByText(/DEMO PAYMENT.*No real money will be deducted/i)
     .waitFor();
+  await page.getByText("VISA", { exact: true }).waitFor();
+  await page.getByText("Apple Pay", { exact: true }).waitFor();
   await page.getByLabel("Credit or debit card").check();
   await page.getByLabel("Simulated outcome").selectOption("failure");
   await page.getByRole("button", { name: "Simulate payment" }).click();
@@ -314,6 +335,7 @@ try {
   await page.getByText("12 Sample Street", { exact: false }).waitFor();
   await page.getByRole("button", { name: "Shop all", exact: true }).click();
   await page
+    .locator("#collection")
     .getByRole("button", { name: "View Halo Paper Pendant", exact: true })
     .click();
   await page.getByRole("button", { name: "Add to bag", exact: true }).click();
