@@ -48,15 +48,18 @@ CREATE TABLE IF NOT EXISTS orders (
   payment_id text UNIQUE NOT NULL, amount integer NOT NULL, status text NOT NULL DEFAULT 'Processing'
     CHECK (status IN ('Processing','Shipped','Delivered')), created_at timestamptz NOT NULL DEFAULT now()
 );
+ALTER TABLE orders DROP CONSTRAINT IF EXISTS orders_status_check;
+ALTER TABLE orders ADD CONSTRAINT orders_status_check
+  CHECK (status IN ('Order Placed','Payment Pending','Order Confirmed','Processing','Packed','Shipped','Out for Delivery','Delivered','Cancelled'));
 CREATE TABLE IF NOT EXISTS order_items (
   order_id uuid REFERENCES orders(id), product_id uuid REFERENCES products(id), owner_id uuid REFERENCES users(id),
   name text NOT NULL, image text NOT NULL, price integer NOT NULL, quantity integer NOT NULL,
   PRIMARY KEY (order_id, product_id)
 );
-ALTER TABLE orders ADD COLUMN IF NOT EXISTS payment_mode text CHECK (payment_mode IN ('demo','stripe-test','stripe-live','test','live','razorpay'));
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS payment_mode text CHECK (payment_mode IN ('demo','stripe-test','stripe-live','test','live','razorpay','upi'));
 ALTER TABLE orders DROP CONSTRAINT IF EXISTS orders_payment_mode_check;
 ALTER TABLE orders ADD CONSTRAINT orders_payment_mode_check
-  CHECK (payment_mode IN ('demo','stripe-test','stripe-live','test','live','razorpay'));
+  CHECK (payment_mode IN ('demo','stripe-test','stripe-live','test','live','razorpay','upi'));
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS demo_method text;
 ALTER TABLE orders DROP CONSTRAINT IF EXISTS orders_demo_method_check;
 ALTER TABLE orders ADD CONSTRAINT orders_demo_method_check
@@ -98,6 +101,9 @@ CREATE TABLE IF NOT EXISTS payments (
   created_at timestamptz NOT NULL DEFAULT now(),
   verified_at timestamptz
 );
+ALTER TABLE payments DROP CONSTRAINT IF EXISTS payments_status_check;
+ALTER TABLE payments ADD CONSTRAINT payments_status_check
+  CHECK (status IN ('pending','pending_verification','succeeded','failed','cancelled','timed_out','rejected','partially_refunded','refunded'));
 ALTER TABLE payments DROP CONSTRAINT IF EXISTS payments_method_check;
 ALTER TABLE payments ADD CONSTRAINT payments_method_check
   CHECK (method ~ '^[a-z][a-z0-9_]{0,39}$');
@@ -140,3 +146,25 @@ CREATE TABLE IF NOT EXISTS refunds (
 CREATE INDEX IF NOT EXISTS payments_user_created ON payments(user_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS payment_attempts_payment ON payment_attempts(payment_id, attempt_number DESC);
 CREATE INDEX IF NOT EXISTS refunds_payment ON refunds(payment_id, created_at DESC);
+ALTER TABLE checkout_attempts ADD COLUMN IF NOT EXISTS preferred_method text NOT NULL DEFAULT '';
+
+ALTER TABLE payments ADD COLUMN IF NOT EXISTS upi_reference text;
+ALTER TABLE payments ADD COLUMN IF NOT EXISTS upi_payee text;
+ALTER TABLE payments ADD COLUMN IF NOT EXISTS upi_proof_mime text;
+ALTER TABLE payments ADD COLUMN IF NOT EXISTS upi_proof_name text;
+ALTER TABLE payments ADD COLUMN IF NOT EXISTS upi_proof_bytes bytea;
+ALTER TABLE payments ADD COLUMN IF NOT EXISTS verification_notes text NOT NULL DEFAULT '';
+CREATE UNIQUE INDEX IF NOT EXISTS payments_unique_upi_reference
+  ON payments(upi_reference) WHERE upi_reference IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS payment_status_history (
+  id uuid PRIMARY KEY,
+  payment_id uuid NOT NULL REFERENCES payments(id) ON DELETE CASCADE,
+  actor_id uuid NOT NULL REFERENCES users(id),
+  previous_status text NOT NULL,
+  next_status text NOT NULL,
+  reason text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+ALTER TABLE payments DROP CONSTRAINT IF EXISTS payments_provider_check;
+ALTER TABLE payments ADD CONSTRAINT payments_provider_check CHECK (provider IN ('demo','stripe','razorpay','upi'));

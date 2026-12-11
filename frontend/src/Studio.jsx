@@ -13,8 +13,11 @@ import { prices } from "../../shared/pricing.mjs";
 import { categories } from "./Catalog.jsx";
 import { Empty, IconButton, Modal } from "./ui.jsx";
 
+import { DirectUpi } from "./DirectUpi.jsx";
+
 const roleNames = { admin: "Admin", sales: "Sales person", user: "Buyer" };
 const paymentLabels = {
+  upi: "UPI transfer confirmed",
   demo: "Demo order · no charge",
   "stripe-test": "Stripe test payment",
   "stripe-live": "Paid with Stripe",
@@ -30,7 +33,7 @@ const methodLabels = {
   cod: "Cash on delivery",
   stripe: "Stripe Checkout",
 };
-const stages = ["Processing", "Shipped", "Delivered"];
+const stages = ["Order Confirmed","Processing","Packed","Shipped","Out for Delivery","Delivered"];
 const shortDate = (date) =>
   new Date(date).toLocaleDateString("en-IN", {
     day: "numeric",
@@ -168,7 +171,7 @@ export function Orders({ rows, admin, update }) {
     </div>
   );
 }
-function Payments({ rows, busy, refund }) {
+function Payments({ rows, busy, refund, confirmUpi, reviewUpi }) {
   if (!rows.length)
     return (
       <Empty
@@ -214,6 +217,99 @@ function Payments({ rows, busy, refund }) {
               {payment.method.toUpperCase()} ·{" "}
               {new Date(payment.created_at).toLocaleString("en-IN")}
             </p>
+            {payment.provider === "upi" &&
+              ["pending", "pending_verification"].includes(payment.status) &&
+              (payment.upi_reference ? (
+                <>
+                <form
+                  className="form"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    const fields = new FormData(event.currentTarget);
+                    confirmUpi(payment, {
+                      reference: fields.get("bankRef"),
+                      amount: Math.round(Number(fields.get("credited")) * 100),
+                    });
+                  }}
+                >
+                  <p>
+                    Buyer reference {payment.upi_reference}. Check the credit to{" "}
+                    {payment.upi_payee} before confirming.
+                  </p>
+                  <label>
+                    Reference from bank statement
+                    <input
+                      name="bankRef"
+                      required
+                      pattern="[0-9]{12}"
+                      inputMode="numeric"
+                    />
+                  </label>
+                  <label>
+                    Amount credited (INR)
+                    <input
+                      name="credited"
+                      type="number"
+                      step="0.01"
+                      min="0.01"
+                      required
+                    />
+                  </label>
+                  <button className="secondary" disabled={busy}>
+                    Confirm bank credit and create order
+                  </button>
+                </form>
+                {payment.has_upi_proof && (
+                  <button
+                    type="button"
+                    className="secondary"
+                    onClick={async () => {
+                      const token = sessionStorage.getItem("yume.token");
+                      const response = await fetch(
+                        "/api/admin/payments/" + payment.id + "/proof",
+                        { headers: { Authorization: "Bearer " + token } },
+                      );
+                      if (!response.ok) return;
+                      const blob = await response.blob();
+                      window.open(URL.createObjectURL(blob), "_blank", "noopener");
+                    }}
+                  >
+                    View uploaded payment proof
+                  </button>
+                )}
+                <form
+                  className="form payment-review"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    const fields = new FormData(event.currentTarget);
+                    reviewUpi(payment, {
+                      action: fields.get("action"),
+                      reason: fields.get("reason"),
+                      notes: fields.get("notes"),
+                    });
+                  }}
+                >
+                  <label>
+                    Review action
+                    <select name="action" defaultValue="request_info">
+                      <option value="request_info">Request additional information</option>
+                      <option value="reject">Reject payment</option>
+                    </select>
+                  </label>
+                  <label>
+                    Reason
+                    <input name="reason" required maxLength={500} />
+                  </label>
+                  <label>
+                    Internal verification notes
+                    <textarea name="notes" maxLength={2000} defaultValue={payment.verification_notes || ""} />
+                  </label>
+                  <button className="secondary" disabled={busy}>Record review</button>
+                </form>
+                </>
+              ) : (
+                <p>Awaiting the buyer’s bank reference.</p>
+              ))}
             <details>
               <summary>Attempts and refunds</summary>
               <ul>
@@ -241,9 +337,7 @@ function Payments({ rows, busy, refund }) {
                     event.preventDefault();
                     const form = new FormData(event.currentTarget);
                     refund(payment, {
-                      amount: Math.round(
-                        Number(form.get("amount")) * scale,
-                      ),
+                      amount: Math.round(Number(form.get("amount")) * scale),
                       reason: form.get("reason"),
                     });
                   }}
@@ -473,6 +567,8 @@ export function Studio({
     [removing, setRemoving] = useState(null),
     [revision, setRevision] = useState(0),
     [busy, setBusy] = useState(false);
+  const [transfers, setTransfers] = useState([]);
+  const [openTransfer, setOpenTransfer] = useState(null);
   const reload = () => setRevision((v) => v + 1);
   useEffect(() => {
     let alive = true;
@@ -484,9 +580,18 @@ export function Studio({
       users: "/admin/users",
       payments: "/admin/payments",
     }[tab];
-    Promise.all([api(path), admin ? api("/admin/stats") : null])
-      .then(([items, numbers]) => {
+    Promise.all([
+      api(path),
+      admin ? api("/admin/stats") : null,
+      tab === "orders" && !manager ? api("/payments") : [],
+    ])
+      .then(([items, numbers, payments]) => {
         if (alive) {
+          setTransfers(
+            payments.filter(
+              (p) => p.provider === "upi" && p.status === "pending",
+            ),
+          );
           setRows(items);
           setStats(numbers);
         }
@@ -582,17 +687,46 @@ export function Studio({
       {rows === null ? (
         !error && <p className="loading">Loading…</p>
       ) : tab === "orders" ? (
-        <Orders
-          rows={rows}
-          admin={admin}
-          update={(o, status, tracking) =>
-            mutate(
-              "/orders/" + o.id,
-              { method: "PATCH", body: { status, ...tracking } },
-              "Order updated",
-            )
-          }
-        />
+        <>
+          {transfers.map((p) => (
+            <article className="payment-record" key={p.id}>
+              <strong>{money(p.amount, "INR")} · Direct UPI</strong>
+              <p>
+                {p.upi_reference
+                  ? "Awaiting bank confirmation · " + p.upi_reference
+                  : "Awaiting transfer or bank reference"}
+              </p>
+              <button className="secondary" onClick={() => setOpenTransfer(p)}>
+                {p.upi_reference
+                  ? "Review reference"
+                  : "View payment instructions"}
+              </button>
+            </article>
+          ))}
+          {openTransfer && (
+            <DirectUpi
+              payment={openTransfer}
+              close={() => setOpenTransfer(null)}
+              submitted={() => {
+                setOpenTransfer(null);
+                reload();
+              }}
+            />
+          )}
+          {(rows.length > 0 || !transfers.length) && (
+            <Orders
+              rows={rows}
+              admin={admin}
+              update={(o, status, tracking) =>
+                mutate(
+                  "/orders/" + o.id,
+                  { method: "PATCH", body: { status, ...tracking } },
+                  "Order updated",
+                )
+              }
+            />
+          )}
+        </>
       ) : tab === "products" ? (
         rows.length ? (
           <div className="inventory">
@@ -633,6 +767,20 @@ export function Studio({
         <Payments
           rows={rows}
           busy={busy}
+          confirmUpi={(p, body) =>
+            mutate(
+              "/admin/upi/" + p.id + "/confirm",
+              { method: "POST", body },
+              "Bank credit confirmed",
+            )
+          }
+          reviewUpi={(p, body) =>
+            mutate(
+              "/admin/upi/" + p.id + "/review",
+              { method: "POST", body },
+              "Payment review recorded",
+            )
+          }
           refund={(payment, body) =>
             mutate(
               "/admin/payments/" + payment.id + "/refunds",

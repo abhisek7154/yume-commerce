@@ -256,6 +256,8 @@ try {
   await page.getByRole("button", { name: "View bag", exact: true }).click();
   await page.reload();
   await page.getByRole("heading", { name: "Halo Paper Pendant" }).waitFor();
+  await page.getByRole("button", { name: "Review order" }).click();
+  await page.getByRole("heading", { name: "Order summary" }).waitFor();
   await page.getByRole("button", { name: "Sign in to check out" }).click();
   await page.getByRole("button", { name: "Buyer", exact: true }).click();
   await page
@@ -287,6 +289,7 @@ try {
   await page.reload();
   await page.getByRole("button", { name: "Shopping bag, 2 items" }).waitFor();
   await page.reload();
+  await page.getByRole("button", { name: "Review order" }).click();
   await page.route("**/api/settings", (route) =>
     route.fulfill({
       status: 200,
@@ -355,6 +358,7 @@ try {
     .click();
   await page.getByRole("button", { name: "Add to bag", exact: true }).click();
   await page.getByRole("button", { name: "Shopping bag, 1 items" }).click();
+  await page.getByRole("button", { name: "Review order" }).click();
   await page.getByLabel("Saved delivery address").waitFor();
   assert.equal(
     await page.getByLabel("Street address and apartment").inputValue(),

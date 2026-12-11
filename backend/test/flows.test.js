@@ -763,17 +763,13 @@ test("Demo checkout creates a no-charge order once and clears only purchased car
       1,
     );
     assert.equal(
-      (await one(
-        demoDb,
-        "SELECT count(*)::int AS value FROM payment_attempts",
-      )).value,
+      (await one(demoDb, "SELECT count(*)::int AS value FROM payment_attempts"))
+        .value,
       5,
     );
     assert.equal(
-      (await one(
-        demoDb,
-        "SELECT count(*)::int AS value FROM payment_events",
-      )).value,
+      (await one(demoDb, "SELECT count(*)::int AS value FROM payment_events"))
+        .value,
       5,
     );
     const orders = await call("/orders", { token: session.token });
@@ -872,10 +868,7 @@ test("Provider gateways stay disabled even when credentials are configured", asy
       demoPayments: false,
     });
     assert.equal(gateway.mode, "demo");
-    await assert.rejects(
-      gateway.create(100, "receipt"),
-      { status: 503 },
-    );
+    await assert.rejects(gateway.create(100, "receipt"), { status: 503 });
     assert.deepEqual(calls, []);
   } finally {
     globalThis.fetch = originalFetch;
@@ -941,10 +934,7 @@ test("Stripe Checkout verifies payment, records it once, and accepts signed webh
   };
   try {
     await seed(stripeDb, stripeSettings);
-    stripeServer = createApp(stripeDb, stripeSettings).listen(
-      0,
-      "127.0.0.1",
-    );
+    stripeServer = createApp(stripeDb, stripeSettings).listen(0, "127.0.0.1");
     await new Promise((resolve) => stripeServer.once("listening", resolve));
     const stripeBase =
       "http://127.0.0.1:" + stripeServer.address().port + "/api";
@@ -1016,7 +1006,10 @@ test("Stripe Checkout verifies payment, records it once, and accepts signed webh
     assert.equal(payments[0].mode, "test");
     assert.equal(payments[0].method, "card");
     assert.equal(payments[0].status, "succeeded");
-    assert.equal((await call("/orders", { token: buyerSession.token })).length, 1);
+    assert.equal(
+      (await call("/orders", { token: buyerSession.token })).length,
+      1,
+    );
 
     const eventBody = JSON.stringify({
       id: "evt_testfixture123",
@@ -1078,5 +1071,100 @@ test("Stripe Checkout verifies payment, records it once, and accepts signed webh
     if (stripeServer)
       await new Promise((resolve) => stripeServer.close(resolve));
     await stripeDb.close();
+  }
+});
+
+test("Direct UPI needs a matched bank credit and creates a single fulfillment order", async () => {
+  const upiServer = createApp(db, {
+    ...settings,
+    demo: false,
+    upiPayee: "studio@test",
+  }).listen(0, "127.0.0.1");
+  await new Promise((resolve) => upiServer.once("listening", resolve));
+  const prior = base;
+  base = "http://127.0.0.1:" + upiServer.address().port + "/api";
+  try {
+    const customer = await request("/auth/register", {
+      method: "POST",
+      status: 201,
+      body: {
+        name: "UPI buyer",
+        email: "upi@example.test",
+        password: "Yume-local-12345",
+      },
+    });
+    await request("/bag/cart/" + catalog[0].id, {
+      token: customer.token,
+      method: "PUT",
+      body: { quantity: 1 },
+    });
+    const options = {
+      token: customer.token,
+      method: "POST",
+      body: {
+        preferredMethod: "UPI",
+        currency: "INR",
+        delivery,
+        expectedAmount: catalog[0].price,
+      },
+    };
+    const pay = await request("/checkout", options);
+    assert.equal(pay.upi_payee, "studio@test");
+    assert.equal(pay.amount, catalog[0].price);
+    assert.equal((await request("/checkout", options)).id, pay.id);
+    const proof = { reference: "123456789012", amount: pay.amount };
+    const confirm = "/admin/upi/" + pay.id + "/confirm";
+    await request(confirm, {
+      token: admin.token,
+      method: "POST",
+      status: 409,
+      body: proof,
+    });
+    await request("/upi/" + pay.id + "/reference", {
+      token: sales.token,
+      method: "POST",
+      status: 404,
+      body: proof,
+    });
+    await request("/upi/" + pay.id + "/reference", {
+      token: customer.token,
+      method: "POST",
+      body: proof,
+    });
+    assert.equal(
+      (await request("/orders", { token: customer.token })).length,
+      0,
+    );
+    await request(confirm, {
+      token: customer.token,
+      method: "POST",
+      status: 403,
+      body: proof,
+    });
+    await request(confirm, {
+      token: admin.token,
+      method: "POST",
+      status: 409,
+      body: { ...proof, amount: 1 },
+    });
+    const receipt = await request(confirm, {
+      token: admin.token,
+      method: "POST",
+      body: proof,
+    });
+    assert.deepEqual(
+      await request(confirm, {
+        token: admin.token,
+        method: "POST",
+        body: proof,
+      }),
+      receipt,
+    );
+    const orders = await request("/orders", { token: customer.token });
+    assert.equal(orders.length, 1);
+    assert.equal(orders[0].payment_mode, "upi");
+  } finally {
+    base = prior;
+    await new Promise((resolve) => upiServer.close(resolve));
   }
 });

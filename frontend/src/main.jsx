@@ -28,10 +28,11 @@ import { cartAmount, unitAmount, prices } from "../../shared/pricing.mjs";
 import { Catalog, categories } from "./Catalog.jsx";
 import { ProductGallery, FloatingBag } from "./ShopDetails.jsx";
 import { Studio } from "./Studio.jsx";
+import { PaymentLogo } from "./PaymentLogo.jsx";
+import { DirectUpi } from "./DirectUpi.jsx";
 import { Account } from "./Account.jsx";
 import {
   Brand,
-  PaymentLogo,
   HomeBrand,
   Modal,
   IconButton,
@@ -86,9 +87,18 @@ const demoPaymentMethods = [
 ];
 const route = () => {
   if (location.pathname === "/admin") return "admin";
-  return ["shop", "paintings", "wishlist", "bag", "studio", "orders"].includes(
-    location.hash.slice(1),
-  )
+  if (location.pathname === "/checkout") return "order-summary";
+  if (location.pathname.startsWith("/order-confirmation")) return "order-confirmation";
+  if (location.pathname === "/orders") return "orders";
+  return [
+    "shop",
+    "paintings",
+    "wishlist",
+    "bag",
+    "order-summary",
+    "studio",
+    "orders",
+  ].includes(location.hash.slice(1))
     ? location.hash.slice(1)
     : "shop";
 };
@@ -139,6 +149,9 @@ function App() {
     [demoPayment, setDemoPayment] = useState(null),
     [demoMethod, setDemoMethod] = useState("upi"),
     [demoScenario, setDemoScenario] = useState("success");
+  const [directUpi, setDirectUpi] = useState(false);
+  const [upiPayment, setUpiPayment] = useState(null);
+  const [confirmedOrder, setConfirmedOrder] = useState(null);
   const [revision, setRevision] = useState(0);
   const pending = useRef(null),
     lock = useRef(false),
@@ -155,6 +168,7 @@ function App() {
     function refreshSettings() {
       api("/settings", { signal: controller.signal })
         .then((s) => {
+          setDirectUpi(s.directUpi === true);
           setDemo(s.demoAccounts);
           setPaymentMode(s.paymentMode);
           setAvailableCurrencies(
@@ -253,6 +267,11 @@ function App() {
   }, [categoryMenu]);
   function go(next) {
     if (next === "admin") history.pushState(null, "", "/admin");
+    else if (next === "order-summary") history.pushState(null, "", "/checkout");
+    else if (next === "order-confirmation") history.pushState(null, "", "/order-confirmation");
+    else if (next === "orders") history.pushState(null, "", "/orders");
+    else if (location.pathname !== "/" && location.pathname !== "/admin")
+      history.pushState(null, "", next === "shop" ? "/" : "/#" + next);
     else if (location.pathname === "/admin")
       history.pushState(null, "", next === "shop" ? "/" : "/#" + next);
     else location.hash = next;
@@ -378,7 +397,14 @@ function App() {
     sessionStorage.removeItem(pendingKey);
     setBag(await api("/bag"));
     setPaymentError("");
-    go("orders");
+    setConfirmedOrder({
+      id: receipt.id,
+      amount: receipt.amount,
+      currency: receipt.currency || "INR",
+      paymentStatus: isStripe ? "Payment Verified" : "Payment Verified",
+      paymentMethod: isStripe ? "Stripe" : "Payment",
+    });
+    go("order-confirmation");
     notify(
       isStripe
         ? "Stripe payment verified. Order #" +
@@ -394,14 +420,14 @@ function App() {
     if (checkout === "cancel") {
       history.replaceState(null, "", location.pathname + location.hash);
       setPaymentError("");
-      go("bag");
+      go("order-summary");
       notify("Stripe Checkout canceled. Your bag is unchanged.");
       return;
     }
     if (checkout !== "success" || !user) return;
     const sessionId = params.get("session_id");
     history.replaceState(null, "", location.pathname + location.hash);
-    go("bag");
+    go("order-summary");
     if (!sessionId) {
       setPaymentError("Stripe did not return a checkout session.");
       return;
@@ -417,7 +443,12 @@ function App() {
   }, [ready, user]);
   async function checkout(
     delivery,
-    { saveAddress = false, addressId = "", label = "Home" } = {},
+    {
+      saveAddress = false,
+      addressId = "",
+      label = "Home",
+      preferredMethod = "",
+    } = {},
   ) {
     if (lock.current) return;
     lock.current = true;
@@ -440,14 +471,21 @@ function App() {
           body: { ...delivery, label, isDefault: true },
         });
       }
+      const chargeCurrency = preferredMethod === "UPI" ? "INR" : currency;
       const order = await api("/checkout", {
         method: "POST",
         body: {
           delivery,
-          currency,
-          expectedAmount: cartAmount(bag.cart, currency),
+          currency: chargeCurrency,
+          expectedAmount: cartAmount(bag.cart, chargeCurrency),
+          preferredMethod,
         },
       });
+      if (order.directUpi) {
+        setUpiPayment(order);
+        release();
+        return;
+      }
       if (order.demo) {
         setDemoPayment({
           orderId: order.order_id,
@@ -526,7 +564,9 @@ function App() {
               }
             : current,
         );
-        setPaymentError(receipt.message || "The demo payment did not complete.");
+        setPaymentError(
+          receipt.message || "The demo payment did not complete.",
+        );
         return;
       }
       setDemoPayment(null);
@@ -701,10 +741,18 @@ function App() {
           />
         ) : (
           <div className="inner-page shell">
-            {page === "bag" || page === "wishlist" ? (
+            {page === "bag" ||
+            page === "order-summary" ||
+            page === "wishlist" ? (
               <>
                 <div className="page-intro">
-                  <h1>{page === "bag" ? "Shopping bag" : "Your wishlist"}</h1>
+                  <h1>
+                    {page === "order-summary"
+                      ? "Order summary"
+                      : page === "bag"
+                        ? "Shopping bag"
+                        : "Your wishlist"}
+                  </h1>
                 </div>
                 {!ready ? (
                   <p>Loading…</p>
@@ -716,7 +764,7 @@ function App() {
                     action="Sign in"
                     go={() => signIn(null)}
                   />
-                ) : page === "bag" ? (
+                ) : page !== "wishlist" ? (
                   <>
                     {paymentError && (
                       <p role="alert" className="error">
@@ -724,6 +772,9 @@ function App() {
                       </p>
                     )}
                     <Bag
+                      directUpi={directUpi}
+                      reviewing={page === "order-summary"}
+                      navigate={go}
                       bag={bag.cart}
                       change={(p, q) => writeBag("cart", p, q)}
                       checkout={user ? checkout : () => signIn(null)}
@@ -758,6 +809,29 @@ function App() {
                   />
                 )}
               </>
+            ) : page === "order-confirmation" ? (
+              <section className="confirmation-page">
+                <div className="confirmation-mark"><Check size={28} /></div>
+                <p className="eyebrow">Order placed</p>
+                <h1>{confirmedOrder?.paymentStatus === "Pending Verification" ? "Payment verification pending" : "Thank you for your order"}</h1>
+                {confirmedOrder ? (
+                  <div className="confirmation-card">
+                    <div><span>Order reference</span><b>#{confirmedOrder.id.slice(0, 8).toUpperCase()}</b></div>
+                    <div><span>Payment</span><b>{confirmedOrder.paymentMethod}</b></div>
+                    <div><span>Payment status</span><b>{confirmedOrder.paymentStatus}</b></div>
+                    <div><span>Total</span><b>{money(confirmedOrder.amount, confirmedOrder.currency)}</b></div>
+                  </div>
+                ) : (
+                  <p>Open your account to review recent order and payment statuses.</p>
+                )}
+                {confirmedOrder?.paymentStatus === "Pending Verification" && (
+                  <p className="preview-note">Real money was transferred only if you completed the UPI payment. YUME will process this order only after an administrator verifies the bank credit.</p>
+                )}
+                <div className="confirmation-actions">
+                  <button className="primary" onClick={() => go("orders")}>Track order</button>
+                  <button className="secondary" onClick={() => collection()}>Continue shopping</button>
+                </div>
+              </section>
             ) : !ready ? (
               <p>Loading…</p>
             ) : page === "admin" ? (
@@ -957,6 +1031,25 @@ function App() {
             </div>
           </div>
         </Modal>
+      )}
+      {upiPayment && (
+        <DirectUpi
+          payment={upiPayment}
+          close={() => setUpiPayment(null)}
+          submitted={async () => {
+            setUpiPayment(null);
+            setBag(await api("/bag"));
+            setConfirmedOrder({
+              id: upiPayment.id,
+              amount: upiPayment.amount,
+              currency: "INR",
+              paymentStatus: "Pending Verification",
+              paymentMethod: "Direct UPI",
+            });
+            go("order-confirmation");
+            notify("Reference received. Awaiting bank confirmation.");
+          }}
+        />
       )}
       {demoPayment && (
         <Modal

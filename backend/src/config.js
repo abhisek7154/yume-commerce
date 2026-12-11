@@ -13,6 +13,7 @@ export const config = {
   demo:
     env.DEMO_ACCOUNTS === "true" ||
     (!env.DEMO_ACCOUNTS && env.NODE_ENV !== "production"),
+  upiPayee: env.UPI_PAYEE_VPA?.trim() || "8249090782@ybl",
   paymentMode: env.PAYMENT_MODE || "demo",
   stripeSecretKey: env.STRIPE_SECRET_KEY,
   stripeWebhookSecret: env.STRIPE_WEBHOOK_SECRET,

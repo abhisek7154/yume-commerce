@@ -10,6 +10,14 @@ import { one } from "./db.js";
 import { field, integer, requireValue } from "./http.js";
 import { checkoutCurrencies, unitAmount } from "../../shared/pricing.mjs";
 
+const checkoutMethods = [
+  "VISA",
+  "Mastercard",
+  "AMEX",
+  "Apple Pay",
+  "Google Pay",
+];
+
 export function paymentMode(settings = {}) {
   const mode = settings.paymentMode || "demo";
   const webhookConfigured =
@@ -98,9 +106,23 @@ export function razorpay(settings) {
     items,
     userId,
     currency = "INR",
+    preferredMethod = "",
   ) {
     const form = new URLSearchParams();
     form.set("mode", "payment");
+    if (preferredMethod) {
+      form.set("allowed_payment_method_types[0]", "card");
+      form.set("metadata[requested_method]", preferredMethod);
+      const wallet = preferredMethod.endsWith("Pay");
+      form.set(
+        "custom_text[submit][message]",
+        wallet
+          ? "Choose " +
+              preferredMethod +
+              " if it appears on this device, or pay by card."
+          : "Enter your " + preferredMethod + " card details to pay.",
+      );
+    }
     form.set("adaptive_pricing[enabled]", "false");
     form.set(
       "success_url",
@@ -151,12 +173,27 @@ export function razorpay(settings) {
     return session;
   }
   return {
+    upiPayee: settings.demo ? null : settings.upiPayee,
     key: settings.razorKey,
     secret: settings.razorSecret,
     mode,
-    create: (amount, receipt, items, userId, currency = "INR") =>
+    create: (
+      amount,
+      receipt,
+      items,
+      userId,
+      currency = "INR",
+      preferredMethod = "",
+    ) =>
       mode === "stripe-test" || mode === "stripe-live"
-        ? createStripeCheckout(amount, receipt, items, userId, currency)
+        ? createStripeCheckout(
+            amount,
+            receipt,
+            items,
+            userId,
+            currency,
+            preferredMethod,
+          )
         : request("orders", { amount, currency: "INR", receipt }),
     payment: (id) => request("payments/" + encodeURIComponent(id)),
     stripeSession: (id) =>
@@ -171,6 +208,8 @@ async function completeAttempt(
   payment,
   mode,
   demoMethod = null,
+  clearBag = true,
+  initialStatus = "Processing",
 ) {
   const previous = await one(
     tx,
@@ -187,8 +226,8 @@ async function completeAttempt(
   }
   const id = randomUUID();
   await tx.query(
-    "INSERT INTO orders(id,user_id,attempt_id,payment_id,amount,payment_mode,demo_method) VALUES($1,$2,$3,$4,$5,$6,$7)",
-    [id, user, attempt.id, payment, attempt.amount, mode, demoMethod],
+    "INSERT INTO orders(id,user_id,attempt_id,payment_id,amount,payment_mode,demo_method,status) VALUES($1,$2,$3,$4,$5,$6,$7,$8)",
+    [id, user, attempt.id, payment, attempt.amount, mode, demoMethod, initialStatus],
   );
   for (const item of attempt.items) {
     await tx.query(
@@ -204,6 +243,7 @@ async function completeAttempt(
         item.charge_price ?? item.price,
       ],
     );
+    if (!clearBag) continue;
     const current = await one(
       tx,
       "SELECT quantity FROM cart WHERE user_id=$1 AND product_id=$2 FOR UPDATE",
@@ -231,9 +271,7 @@ function stripeWebhookEvent(signature, body, secret) {
     "Invalid Stripe webhook.",
   );
   const parts = signature.split(",");
-  const timestamp = parts
-    .find((part) => part.startsWith("t="))
-    ?.slice(2);
+  const timestamp = parts.find((part) => part.startsWith("t="))?.slice(2);
   const signatures = parts
     .filter((part) => part.startsWith("v1="))
     .map((part) => part.slice(3))
@@ -264,7 +302,14 @@ function stripeWebhookEvent(signature, body, secret) {
     requireValue(false, 400, "Invalid Stripe webhook payload.");
   }
 }
-async function completeStripePayment(tx, attempt, session, mode, eventId, eventType) {
+async function completeStripePayment(
+  tx,
+  attempt,
+  session,
+  mode,
+  eventId,
+  eventType,
+) {
   const prefix = mode === "stripe-live" ? "cs_live_" : "cs_test_";
   const paymentIntent =
     typeof session.payment_intent === "string"
@@ -372,8 +417,14 @@ async function completeStripePayment(tx, attempt, session, mode, eventId, eventT
 }
 export function paymentRoutes(app, db, gateway) {
   app.post("/api/checkout", guard(), async (req, res) => {
+    const directUpi = req.body.preferredMethod === "UPI";
     requireValue(
-      gateway.mode !== "unavailable",
+      !directUpi || gateway.upiPayee,
+      503,
+      "Direct UPI is unavailable.",
+    );
+    requireValue(
+      directUpi || gateway.mode !== "unavailable",
       503,
       "Checkout is paused until Stripe configuration is complete.",
     );
@@ -383,6 +434,20 @@ export function paymentRoutes(app, db, gateway) {
       checkoutCurrencies(gateway.mode).includes(currency),
       400,
       "This currency is unavailable for checkout.",
+    );
+    const preferredMethod = req.body?.preferredMethod ?? "";
+    requireValue(
+      !directUpi || currency === "INR",
+      400,
+      "UPI requires an INR total.",
+    );
+    requireValue(
+      directUpi ||
+        preferredMethod === "" ||
+        (gateway.mode.startsWith("stripe-") &&
+          checkoutMethods.includes(preferredMethod)),
+      400,
+      "Choose an available payment method.",
     );
     const address = req.body?.delivery;
     requireValue(
@@ -421,23 +486,42 @@ export function paymentRoutes(app, db, gateway) {
         "This bag exceeds the checkout limit of ₹10,00,000.",
       );
       const snapshot = JSON.stringify(items);
-      const provider = gateway.mode;
+      const provider = directUpi ? "upi" : gateway.mode;
       const existing = await one(
         tx,
-        "SELECT a.* FROM checkout_attempts a LEFT JOIN orders o ON o.attempt_id=a.id WHERE a.user_id=$1 AND a.items=$2::jsonb AND o.id IS NULL AND (CASE WHEN left(a.provider_order,11)='demo_order_' THEN 'demo' WHEN left(a.provider_order,8)='cs_test_' THEN 'stripe-test' WHEN left(a.provider_order,8)='cs_live_' THEN 'stripe-live' ELSE 'razorpay' END)=$3 AND a.delivery=$4::jsonb AND a.currency=$5 AND a.created_at>now()-interval '15 minutes' ORDER BY a.created_at DESC LIMIT 1",
-        [user, snapshot, provider, JSON.stringify(delivery), currency],
+        "SELECT a.* FROM checkout_attempts a LEFT JOIN orders o ON o.attempt_id=a.id WHERE a.user_id=$1 AND a.items=$2::jsonb AND o.id IS NULL AND (CASE WHEN left(a.provider_order,4)='upi_' THEN 'upi' WHEN left(a.provider_order,11)='demo_order_' THEN 'demo' WHEN left(a.provider_order,8)='cs_test_' THEN 'stripe-test' WHEN left(a.provider_order,8)='cs_live_' THEN 'stripe-live' ELSE 'razorpay' END)=$3 AND a.delivery=$4::jsonb AND a.currency=$5 AND a.preferred_method=$6 AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.checkout_attempt_id=a.id AND p.upi_reference IS NOT NULL) AND a.created_at>now()-interval '15 minutes' ORDER BY a.created_at DESC LIMIT 1",
+        [
+          user,
+          snapshot,
+          provider,
+          JSON.stringify(delivery),
+          currency,
+          preferredMethod,
+        ],
       );
       if (existing) return existing;
       const id = randomUUID();
-      const order =
-        gateway.mode === "demo"
+      const order = directUpi
+        ? { id: "upi_" + id }
+        : gateway.mode === "demo"
           ? {
               id: "demo_order_" + id.replaceAll("-", ""),
               amount,
               currency: "INR",
             }
-          : await gateway.create(chargeAmount, id, items, user, currency);
-      if (gateway.mode !== "demo" && !gateway.mode.startsWith("stripe-"))
+          : await gateway.create(
+              chargeAmount,
+              id,
+              items,
+              user,
+              currency,
+              preferredMethod,
+            );
+      if (
+        !directUpi &&
+        gateway.mode !== "demo" &&
+        !gateway.mode.startsWith("stripe-")
+      )
         requireValue(
           order.id && order.amount === amount && order.currency === "INR",
           502,
@@ -445,7 +529,7 @@ export function paymentRoutes(app, db, gateway) {
         );
       return one(
         tx,
-        "INSERT INTO checkout_attempts(id,user_id,provider_order,amount,items,delivery,currency,charge_amount) VALUES($1,$2,$3,$4,$5::jsonb,$6::jsonb,$7,$8) RETURNING *",
+        "INSERT INTO checkout_attempts(id,user_id,provider_order,amount,items,delivery,currency,charge_amount,preferred_method) VALUES($1,$2,$3,$4,$5::jsonb,$6::jsonb,$7,$8,$9) RETURNING *",
         [
           id,
           user,
@@ -455,9 +539,25 @@ export function paymentRoutes(app, db, gateway) {
           JSON.stringify(delivery),
           currency,
           chargeAmount,
+          preferredMethod,
         ],
       );
     });
+    if (directUpi) {
+      const payment = await one(
+        db,
+        "INSERT INTO payments(id,checkout_attempt_id,user_id,provider,mode,method,currency,amount,status,idempotency_key,upi_payee) VALUES($1,$2,$3,'upi','live','upi','INR',$4,'pending',$5,$6) ON CONFLICT(checkout_attempt_id) DO UPDATE SET checkout_attempt_id=excluded.checkout_attempt_id RETURNING id,amount,upi_payee,upi_reference,status",
+        [
+          randomUUID(),
+          attempt.id,
+          user,
+          attempt.amount,
+          "upi-" + attempt.id,
+          gateway.upiPayee,
+        ],
+      );
+      return res.json({ directUpi: true, ...payment });
+    }
     if (gateway.mode === "stripe-test" || gateway.mode === "stripe-live") {
       const session = await gateway.stripeSession(attempt.provider_order);
       const prefix = gateway.mode === "stripe-live" ? "cs_live_" : "cs_test_";
@@ -583,7 +683,10 @@ export function paymentRoutes(app, db, gateway) {
           demo: true,
         };
       }
-      if (payment.status === "refunded" || payment.status === "partially_refunded") {
+      if (
+        payment.status === "refunded" ||
+        payment.status === "partially_refunded"
+      ) {
         return {
           status: payment.status,
           id: payment.order_id,
@@ -594,9 +697,15 @@ export function paymentRoutes(app, db, gateway) {
       const outcomes = {
         success: ["succeeded", ""],
         failure: ["failed", "The simulated payment was declined."],
-        pending: ["pending", "The simulated payment is pending. You can retry."],
+        pending: [
+          "pending",
+          "The simulated payment is pending. You can retry.",
+        ],
         cancelled: ["cancelled", "The simulated payment was cancelled."],
-        timeout: ["timed_out", "The simulated payment timed out. You can retry."],
+        timeout: [
+          "timed_out",
+          "The simulated payment timed out. You can retry.",
+        ],
       };
       const [status, reason] = outcomes[scenario];
       const attemptNumber = await one(
@@ -662,8 +771,10 @@ export function paymentRoutes(app, db, gateway) {
     res.json(result);
   });
   const paymentColumns = `
-    SELECT p.id,p.order_id,p.provider,p.mode,p.method,p.currency,p.amount,p.status,
+    SELECT p.id,p.order_id,p.provider,p.mode,p.method,p.currency,p.amount,p.status,p.upi_reference,p.upi_payee,
       p.transaction_id,p.failure_reason,p.created_at,p.verified_at,
+      p.upi_proof_mime,p.upi_proof_name,p.verification_notes,
+      (p.upi_proof_bytes IS NOT NULL) AS has_upi_proof,
       coalesce((SELECT json_agg(json_build_object(
         'attemptNumber',pa.attempt_number,'method',pa.method,'status',pa.status,
         'reference',pa.provider_reference,'error',pa.error_details,'createdAt',pa.created_at
@@ -673,6 +784,193 @@ export function paymentRoutes(app, db, gateway) {
         'reference',r.provider_refund_id,'createdAt',r.created_at
       ) ORDER BY r.created_at) FROM refunds r WHERE r.payment_id=p.id),'[]'::json) AS refunds
     FROM payments p`;
+  app.post("/api/upi/:id/reference", guard(), async (req, res) => {
+    const reference = field(req.body, "reference", 12);
+    requireValue(
+      /^\d{12}$/.test(reference),
+      400,
+      "Enter the 12-digit UPI bank reference.",
+    );
+    let proof = null;
+    if (req.body.proof) {
+      requireValue(
+        typeof req.body.proof.data === "string" &&
+          typeof req.body.proof.mime === "string" &&
+          typeof req.body.proof.name === "string",
+        400,
+        "Invalid payment proof.",
+      );
+      requireValue(
+        ["image/jpeg", "image/png", "image/webp"].includes(
+          req.body.proof.mime,
+        ),
+        400,
+        "Payment proof must be a JPG, PNG or WebP image.",
+      );
+      requireValue(
+        req.body.proof.name.length <= 255,
+        400,
+        "Payment proof filename is too long.",
+      );
+      const match = req.body.proof.data.match(
+        /^data:[a-z0-9.+-]+\/[a-z0-9.+-]+;base64,([A-Za-z0-9+/=]+)$/i,
+      );
+      requireValue(match, 400, "Invalid payment proof.");
+      proof = {
+        mime: req.body.proof.mime,
+        name: req.body.proof.name,
+        bytes: Buffer.from(match[1], "base64"),
+      };
+      requireValue(
+        proof.bytes.length > 0 && proof.bytes.length <= 5 * 1024 * 1024,
+        400,
+        "Payment proof must be under 5 MB.",
+      );
+    }
+    await db.transaction(async (tx) => {
+      const payment = await one(
+        tx,
+        "SELECT * FROM payments WHERE id=$1 AND user_id=$2 AND provider='upi' FOR UPDATE",
+        [req.params.id, req.user.id],
+      );
+      requireValue(payment, 404, "Payment not found.");
+      requireValue(
+        payment.status === "pending",
+        409,
+        "Payment already reviewed.",
+      );
+      requireValue(
+        !(await one(
+          tx,
+          "SELECT id FROM payments WHERE upi_reference=$1 AND id<>$2",
+          [reference, payment.id],
+        )),
+        409,
+        "This UTR has already been submitted for another payment.",
+      );
+      if (!payment.upi_reference) {
+        const attempt = await one(
+          tx,
+          "SELECT items FROM checkout_attempts WHERE id=$1",
+          [payment.checkout_attempt_id],
+        );
+        for (const item of attempt.items) {
+          const line = await one(
+            tx,
+            "SELECT quantity FROM cart WHERE user_id=$1 AND product_id=$2 FOR UPDATE",
+            [req.user.id, item.id],
+          );
+          if (!line) continue;
+          if (line.quantity > item.quantity)
+            await tx.query(
+              "UPDATE cart SET quantity=quantity-$3 WHERE user_id=$1 AND product_id=$2",
+              [req.user.id, item.id, item.quantity],
+            );
+          else
+            await tx.query(
+              "DELETE FROM cart WHERE user_id=$1 AND product_id=$2",
+              [req.user.id, item.id],
+            );
+        }
+      }
+      await tx.query(
+        "UPDATE payments SET upi_reference=$2,status='pending_verification',upi_proof_mime=coalesce($3,upi_proof_mime),upi_proof_name=coalesce($4,upi_proof_name),upi_proof_bytes=coalesce($5,upi_proof_bytes) WHERE id=$1",
+        [
+          payment.id,
+          reference,
+          proof?.mime || null,
+          proof?.name || null,
+          proof?.bytes || null,
+        ],
+      );
+      await tx.query(
+        "INSERT INTO payment_status_history(id,payment_id,actor_id,previous_status,next_status,reason) VALUES($1,$2,$3,$4,$5,$6)",
+        [
+          randomUUID(),
+          payment.id,
+          req.user.id,
+          payment.status,
+          "pending_verification",
+          "Customer submitted a UTR for manual bank verification.",
+        ],
+      );
+    });
+    res.json({ status: "pending_verification" });
+  });
+  app.post("/api/admin/upi/:id/confirm", guard("admin"), async (req, res) => {
+    const reference = field(req.body, "reference", 12);
+    const id = await db.transaction(async (tx) => {
+      const p = await one(
+        tx,
+        "SELECT * FROM payments WHERE id=$1 AND provider='upi' FOR UPDATE",
+        [req.params.id],
+      );
+      requireValue(p, 404, "Payment not found.");
+      requireValue(
+        reference === p.upi_reference && req.body.amount === p.amount,
+        409,
+        "Match the reference and credited amount against your bank record.",
+      );
+      if (p.order_id) return p.order_id;
+      requireValue(
+        ["pending", "pending_verification"].includes(p.status),
+        409,
+        "Payment already reviewed.",
+      );
+      const transaction = "upi_" + reference;
+      await tx.query("SELECT pg_advisory_xact_lock(hashtext($1))", [
+        transaction,
+      ]);
+      requireValue(
+        !(await one(tx, "SELECT id FROM orders WHERE payment_id=$1", [
+          transaction,
+        ])),
+        409,
+        "This bank reference has already paid for an order.",
+      );
+      const attempt = await one(
+        tx,
+        "SELECT * FROM checkout_attempts WHERE id=$1 FOR UPDATE",
+        [p.checkout_attempt_id],
+      );
+      const order = await completeAttempt(
+        tx,
+        attempt,
+        p.user_id,
+        transaction,
+        "upi",
+        null,
+        false,
+        "Order Confirmed",
+      );
+      await tx.query(
+        "UPDATE payments SET status='succeeded',order_id=$2,transaction_id=$3,verified_at=now() WHERE id=$1",
+        [p.id, order, transaction],
+      );
+      await tx.query(
+        "INSERT INTO payment_events(id,payment_id,provider,provider_event_id,event_type,payload) VALUES($1,$2,'upi',$3,'bank_credit_confirmed',$4::jsonb)",
+        [
+          randomUUID(),
+          p.id,
+          transaction,
+          JSON.stringify({ confirmedBy: req.user.id }),
+        ],
+      );
+      await tx.query(
+        "INSERT INTO payment_status_history(id,payment_id,actor_id,previous_status,next_status,reason) VALUES($1,$2,$3,$4,$5,$6)",
+        [
+          randomUUID(),
+          p.id,
+          req.user.id,
+          p.status,
+          "succeeded",
+          "Administrator confirmed the actual UPI bank credit.",
+        ],
+      );
+      return order;
+    });
+    res.json({ orderId: id });
+  });
   app.get("/api/payments", guard(), async (req, res) => {
     const data = await db.query(
       paymentColumns + " WHERE p.user_id=$1 ORDER BY p.created_at DESC",
@@ -681,8 +979,81 @@ export function paymentRoutes(app, db, gateway) {
     res.json(data.rows);
   });
   app.get("/api/admin/payments", guard("admin"), async (req, res) => {
+    const data = await db.query(paymentColumns + " ORDER BY p.created_at DESC");
+    res.json(data.rows);
+  });
+  app.post("/api/admin/upi/:id/review", guard("admin"), async (req, res) => {
+    const action = req.body.action;
+    const reason = typeof req.body.reason === "string" ? req.body.reason.trim() : "";
+    requireValue(
+      ["reject", "request_info"].includes(action),
+      400,
+      "Choose a valid payment review action.",
+    );
+    requireValue(reason.length > 0 && reason.length <= 500, 400, "Enter a review reason.");
+    const notes =
+      typeof req.body.notes === "string" ? req.body.notes.trim().slice(0, 2000) : "";
+    const result = await db.transaction(async (tx) => {
+      const payment = await one(
+        tx,
+        "SELECT * FROM payments WHERE id=$1 AND provider='upi' FOR UPDATE",
+        [req.params.id],
+      );
+      requireValue(payment, 404, "Payment not found.");
+      requireValue(
+        ["pending", "pending_verification"].includes(payment.status),
+        409,
+        "Payment already reviewed.",
+      );
+      const nextStatus = action === "reject" ? "rejected" : "pending_verification";
+      await tx.query(
+        "UPDATE payments SET status=$2,failure_reason=CASE WHEN $3='reject' THEN $4 ELSE failure_reason END,verification_notes=$5 WHERE id=$1",
+        [payment.id, nextStatus, action, reason, notes],
+      );
+      await tx.query(
+        "INSERT INTO payment_status_history(id,payment_id,actor_id,previous_status,next_status,reason) VALUES($1,$2,$3,$4,$5,$6)",
+        [
+          randomUUID(),
+          payment.id,
+          req.user.id,
+          payment.status,
+          nextStatus,
+          action === "reject"
+            ? "Rejected: " + reason
+            : "Additional information requested: " + reason,
+        ],
+      );
+      return { status: nextStatus, reason, notes };
+    });
+    res.json(result);
+  });
+  app.get("/api/admin/payments/:id/proof", guard("admin"), async (req, res) => {
+    const payment = await one(
+      db,
+      "SELECT upi_proof_mime,upi_proof_name,upi_proof_bytes FROM payments WHERE id=$1 AND provider='upi'",
+      [req.params.id],
+    );
+    requireValue(payment?.upi_proof_bytes, 404, "Payment proof not found.");
+    res.setHeader("Content-Type", payment.upi_proof_mime);
+    res.setHeader("Content-Disposition", "inline");
+    res.setHeader("Cache-Control", "private, no-store");
+    res.send(payment.upi_proof_bytes);
+  });
+  app.get("/api/payments/:id/proof", guard(), async (req, res) => {
+    const payment = await one(
+      db,
+      "SELECT upi_proof_mime,upi_proof_bytes FROM payments WHERE id=$1 AND user_id=$2 AND provider='upi'",
+      [req.params.id, req.user.id],
+    );
+    requireValue(payment?.upi_proof_bytes, 404, "Payment proof not found.");
+    res.setHeader("Content-Type", payment.upi_proof_mime);
+    res.setHeader("Cache-Control", "private, no-store");
+    res.send(payment.upi_proof_bytes);
+  });
+  app.get("/api/admin/payments/:id/history", guard("admin"), async (req, res) => {
     const data = await db.query(
-      paymentColumns + " ORDER BY p.created_at DESC",
+      "SELECT h.id,h.previous_status,h.next_status,h.reason,h.created_at,u.name AS actor_name,u.email AS actor_email FROM payment_status_history h JOIN users u ON u.id=h.actor_id WHERE h.payment_id=$1 ORDER BY h.created_at DESC",
+      [req.params.id],
     );
     res.json(data.rows);
   });

@@ -36,7 +36,7 @@ export function orderRoutes(app, db) {
         "Shipment details are too long.",
       );
     requireValue(
-      ["Processing", "Shipped", "Delivered"].includes(status),
+      ["Payment Pending","Order Confirmed","Processing","Packed","Shipped","Out for Delivery","Delivered","Cancelled"].includes(status),
       400,
       "Invalid order status.",
     );

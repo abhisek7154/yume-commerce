@@ -3,15 +3,7 @@ import { X, Heart, Plus, ShoppingBag, Minus, Trash2 } from "lucide-react";
 import { api, imageSource, money } from "./api.js";
 import { cartAmount, unitAmount } from "../../shared/pricing.mjs";
 
-const paymentMarks = {
-  Stripe: "stripe", VISA: "cc-visa", Mastercard: "cc-mastercard",
-  AMEX: "cc-amex", "Apple Pay": "apple-pay", "Google Pay": "google-pay",
-};
-export function PaymentLogo({ name }) {
-  return paymentMarks[name]
-    ? <img className="payment-logo" src={"/payments/" + paymentMarks[name] + ".svg"} alt={name} />
-    : <span className="payment-name">{name}</span>;
-}
+import { PaymentLogo } from "./PaymentLogo.jsx";
 
 export function Brand() {
   return (
@@ -188,6 +180,9 @@ export function ProductCard({
   );
 }
 export function Bag({
+  directUpi,
+  reviewing,
+  navigate,
   bag,
   change,
   checkout,
@@ -199,6 +194,7 @@ export function Bag({
   user,
   currency = "INR",
 }) {
+  const [preferred, setPreferred] = useState("");
   const total = cartAmount(bag, currency);
   const checkoutAvailable = ["demo", "stripe-test", "stripe-live"].includes(
     paymentMode,
@@ -215,6 +211,14 @@ export function Bag({
   return (
     <div className="bag-layout">
       <div>
+        {reviewing && bag.length > 0 && (
+          <button
+            className="text-btn review-edit"
+            onClick={() => navigate("bag")}
+          >
+            Edit shopping bag
+          </button>
+        )}
         {bag.map((p) => (
           <div className="bag-row" key={p.id}>
             <img src={imageSource(p.image)} alt={p.name} />
@@ -222,115 +226,189 @@ export function Bag({
               <small>{p.category}</small>
               <h3>{p.name}</h3>
               <p>{money(unitAmount(p.price, currency), currency)}</p>
-              <div className="quantity">
-                <IconButton
-                  label={"Decrease " + p.name + " quantity"}
-                  disabled={working}
-                  onClick={() => change(p, p.quantity - 1)}
-                >
-                  <Minus size={14} />
-                </IconButton>
-                <span>{p.quantity}</span>
-                <IconButton
-                  label={"Increase " + p.name + " quantity"}
-                  disabled={working || p.quantity >= 99}
-                  onClick={() => change(p, p.quantity + 1)}
-                >
-                  <Plus size={14} />
-                </IconButton>
-              </div>
+              {reviewing ? (
+                <small>Quantity {p.quantity}</small>
+              ) : (
+                <div className="quantity">
+                  <IconButton
+                    label={"Decrease " + p.name + " quantity"}
+                    disabled={working}
+                    onClick={() => change(p, p.quantity - 1)}
+                  >
+                    <Minus size={14} />
+                  </IconButton>
+                  <span>{p.quantity}</span>
+                  <IconButton
+                    label={"Increase " + p.name + " quantity"}
+                    disabled={working || p.quantity >= 99}
+                    onClick={() => change(p, p.quantity + 1)}
+                  >
+                    <Plus size={14} />
+                  </IconButton>
+                </div>
+              )}
             </div>
             <div className="bag-end">
               <b>
                 {money(p.quantity * unitAmount(p.price, currency), currency)}
               </b>
-              <IconButton
-                label={"Remove " + p.name}
-                disabled={working}
-                onClick={() => change(p, 0)}
-              >
-                <Trash2 size={16} />
-              </IconButton>
+              {!reviewing && (
+                <IconButton
+                  label={"Remove " + p.name}
+                  disabled={working}
+                  onClick={() => change(p, 0)}
+                >
+                  <Trash2 size={16} />
+                </IconButton>
+              )}
             </div>
           </div>
         ))}
-        {user && !retry && (
+        {reviewing && user && !retry && (
           <DeliveryForm
             key={user.id}
             user={user}
             checkout={checkout}
+            preferred={preferred}
             working={working}
           />
         )}
       </div>
-      <aside className="summary-box">
-        <h2>Order summary</h2>
-        <div>
-          <span>Subtotal</span>
-          <b>{money(total, currency)}</b>
-        </div>
-        <div>
-          <span>Delivery</span>
-          <span>Included</span>
-        </div>
-        <div className="total">
-          <b>Total</b>
-          <b>{money(total, currency)}</b>
-        </div>
-        <button
-          className="primary full"
-          data-feedback="checkout"
-          disabled={working || (!guest && !checkoutAvailable)}
-          type={user && !retry ? "submit" : "button"}
-          form={user && !retry ? "delivery-form" : undefined}
-          onClick={user && !retry ? undefined : () => checkout()}
-        >
-          {working
-            ? "Please wait…"
-            : guest
-              ? "Sign in to check out"
-              : retry
-                ? "Retry payment verification"
-                : paymentMode === "demo"
-                  ? "Continue to demo payment"
-                  : paymentMode === "stripe-live"
-                    ? "Continue to secure Stripe checkout"
-                    : paymentMode === "stripe-test"
-                      ? "Continue to Stripe test checkout"
-                      : "Checkout paused for safety"}
-        </button>
-        {["stripe-test", "stripe-live"].includes(paymentMode) && (
-          <>
-          <div className="checkout-payment-logos" role="group" aria-label="Payment methods on Stripe checkout">
-            {["VISA", "Mastercard", "AMEX", "Apple Pay", "Google Pay"].map(name => (
-              <span className="checkout-payment-mark" key={name} title={name}>
-                <PaymentLogo name={name} />
-              </span>
-            ))}
+      {!reviewing ? (
+        <aside className="summary-box">
+          <div>
+            <span>Bag subtotal</span>
+            <strong>{money(total, currency)}</strong>
           </div>
-          <small className="wallet-availability">Wallet availability depends on your device and currency.</small>
-          <div className="stripe-checkout-provider">
-            <PaymentLogo name="Stripe" />
-            <span>{paymentMode === "stripe-test" ? "Test checkout enabled" : "Secure checkout"}</span>
+          <button
+            className="primary full"
+            onClick={() => navigate("order-summary")}
+          >
+            Review order
+          </button>
+        </aside>
+      ) : (
+        <aside className="summary-box">
+          <h2>Payment</h2>
+          <div>
+            <span>Subtotal</span>
+            <b>{money(total, currency)}</b>
           </div>
-          </>
-        )}
-        <small>
-          {paymentMode === "demo"
-            ? "Demo checkout — no payment will be collected."
-            : paymentMode === "stripe-live"
-              ? "Secure payment hosted by Stripe. Available methods depend on your Stripe account and currency."
-              : paymentMode === "stripe-test"
-                ? "Stripe test mode — no real payment will be collected."
+          <div>
+            <span>Delivery</span>
+            <span>Included</span>
+          </div>
+          <div className="total">
+            <b>Total</b>
+            <b>{money(total, currency)}</b>
+          </div>
+          <button
+            className="primary full"
+            data-feedback="checkout"
+            disabled={
+              working ||
+              (!guest &&
+                !checkoutAvailable &&
+                !(directUpi && preferred === "UPI"))
+            }
+            type={user && !retry ? "submit" : "button"}
+            form={user && !retry ? "delivery-form" : undefined}
+            onClick={user && !retry ? undefined : () => checkout()}
+          >
+            {working
+              ? "Please wait…"
+              : guest
+                ? "Sign in to check out"
+                : retry
+                  ? "Retry payment verification"
+                  : preferred === "UPI"
+                    ? "Review real UPI transfer"
+                    : preferred
+                      ? "Continue with " + preferred
+                      : paymentMode === "demo"
+                        ? "Continue to demo payment"
+                        : paymentMode === "stripe-live"
+                          ? "Continue to secure Stripe checkout"
+                          : paymentMode === "stripe-test"
+                            ? "Continue to Stripe test checkout"
+                            : "Checkout paused for safety"}
+          </button>
+          {["stripe-test", "stripe-live"].includes(paymentMode) ? (
+            <section
+              className="payment-panel"
+              aria-label="Payment methods on Stripe checkout"
+            >
+              <div className="checkout-payment-logos">
+                {["VISA", "Mastercard", "AMEX", "Apple Pay", "Google Pay"].map(
+                  (name) => (
+                    <button
+                      key={name}
+                      className="checkout-payment-mark"
+                      disabled={working || retry}
+                      aria-label={"Continue to Stripe for " + name}
+                      type={user ? "submit" : "button"}
+                      form={user ? "delivery-form" : undefined}
+                      name="preferredMethod"
+                      value={name}
+                      aria-pressed={preferred === name}
+                      onClick={() => {
+                        setPreferred(name);
+                        if (!user) checkout();
+                      }}
+                    >
+                      <PaymentLogo name={name} />
+                    </button>
+                  ),
+                )}
+              </div>
+              <p className="wallet-availability">
+                Wallet options depend on your device and currency.
+              </p>
+              <div className="payment-provider">
+                <span>
+                  Powered by <PaymentLogo name="Stripe" />
+                </span>
+                {paymentMode === "stripe-test" && (
+                  <small>Test mode · No charge</small>
+                )}
+              </div>
+            </section>
+          ) : (
+            <small>
+              {paymentMode === "demo"
+                ? "Demo checkout — no payment will be collected."
                 : "Checkout is paused until a supported payment mode is confirmed."}
-        </small>
-      </aside>
+            </small>
+          )}
+          {directUpi && !retry && (
+            <button
+              className="direct-upi-option"
+              disabled={working}
+              type={user ? "submit" : "button"}
+              form={user ? "delivery-form" : undefined}
+              name="preferredMethod"
+              value="UPI"
+              onClick={() => {
+                setPreferred("UPI");
+                if (!user) checkout();
+              }}
+            >
+              <span>Pay by UPI</span>
+              <strong>{money(cartAmount(bag, "INR"), "INR")}</strong>
+              <small>Real INR transfer · Confirmed by the studio</small>
+            </button>
+          )}
+        </aside>
+      )}
     </div>
   );
 }
 
-function DeliveryForm({ user, checkout, working }) {
-  const [delivery, setDelivery] = useState({ name: user.name, country: "India" });
+function DeliveryForm({ user, checkout, working, preferred }) {
+  const [delivery, setDelivery] = useState({
+    name: user.name,
+    country: "India",
+  });
   const [addresses, setAddresses] = useState([]);
   const [addressId, setAddressId] = useState("");
   const [label, setLabel] = useState("Home");
@@ -375,12 +453,21 @@ function DeliveryForm({ user, checkout, working }) {
       className="form delivery-form"
       onSubmit={(e) => {
         e.preventDefault();
-        checkout(delivery, { saveAddress: remember, addressId, label });
+        checkout(delivery, {
+          saveAddress: remember,
+          addressId,
+          label,
+          preferredMethod: e.nativeEvent.submitter?.value || preferred || "",
+        });
       }}
     >
       <h2>Delivery address</h2>
       {loadingAddresses && <p role="status">Loading saved addresses…</p>}
-      {addressError && <p className="error" role="alert">{addressError}</p>}
+      {addressError && (
+        <p className="error" role="alert">
+          {addressError}
+        </p>
+      )}
       <label>
         Saved address
         <select
@@ -392,9 +479,7 @@ function DeliveryForm({ user, checkout, working }) {
               (address) => address.id === event.target.value,
             );
             setAddressId(selected?.id || "");
-            setDelivery(
-              selected || { name: user.name, country: "India" },
-            );
+            setDelivery(selected || { name: user.name, country: "India" });
             setLabel(selected?.label || "Home");
           }}
         >

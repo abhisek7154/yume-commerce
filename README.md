@@ -104,3 +104,9 @@ The API tests start an isolated in-memory database and cover demo payment outcom
 <img src="docs/shop-mobile.png" alt="Mobile Yume storefront" width="260">
 
 ![Admin studio showing product management and sales statistics](docs/studio.png)
+
+## Reviewing an order and receiving direct UPI transfers
+
+Choose **Review order** from the bag to check delivery details and the payable total. Card and wallet shortcuts open Stripe Checkout. Apple Pay and Google Pay depend on Stripe eligibility on the shopper's device.
+
+Set the private backend environment variable `UPI_PAYEE_VPA` to enable direct INR payments when demo accounts are disabled. These transfers use real money, including when Stripe is in test mode. Buyers see the recipient, amount, QR code and app link, then submit their 12-digit bank reference. They can reopen pending transfers from order history. Under **Admin / Payments**, match the reference and amount against your bank statement before confirming. Confirmation creates one fulfillment order.

@@ -8,6 +8,8 @@ services:
     startCommand: npm start --workspace backend
     healthCheckPath: /api/health
     envVars:
+      - key: UPI_PAYEE_VPA
+        value: "8249090782@ybl"
       - key: NODE_VERSION
         value: 22.19.0
       - key: NODE_ENV
