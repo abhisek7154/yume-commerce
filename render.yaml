@@ -14,6 +14,12 @@ services:
         value: production
       - key: DEMO_ACCOUNTS
         value: "false"
+      - key: PAYMENT_MODE
+        value: demo
+      - key: STRIPE_SECRET_KEY
+        sync: false
+      - key: STRIPE_WEBHOOK_SECRET
+        sync: false
       - key: ADMIN_EMAIL
         sync: false
       - key: ADMIN_PASSWORD

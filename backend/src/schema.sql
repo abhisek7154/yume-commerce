@@ -53,7 +53,10 @@ CREATE TABLE IF NOT EXISTS order_items (
   name text NOT NULL, image text NOT NULL, price integer NOT NULL, quantity integer NOT NULL,
   PRIMARY KEY (order_id, product_id)
 );
-ALTER TABLE orders ADD COLUMN IF NOT EXISTS payment_mode text CHECK (payment_mode IN ('demo','stripe-test','test','live','razorpay'));
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS payment_mode text CHECK (payment_mode IN ('demo','stripe-test','stripe-live','test','live','razorpay'));
+ALTER TABLE orders DROP CONSTRAINT IF EXISTS orders_payment_mode_check;
+ALTER TABLE orders ADD CONSTRAINT orders_payment_mode_check
+  CHECK (payment_mode IN ('demo','stripe-test','stripe-live','test','live','razorpay'));
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS demo_method text;
 ALTER TABLE orders DROP CONSTRAINT IF EXISTS orders_demo_method_check;
 ALTER TABLE orders ADD CONSTRAINT orders_demo_method_check
@@ -85,7 +88,7 @@ CREATE TABLE IF NOT EXISTS payments (
   user_id uuid NOT NULL REFERENCES users(id),
   provider text NOT NULL CHECK (provider IN ('demo','stripe','razorpay','upi')),
   mode text NOT NULL CHECK (mode IN ('demo','test','live')),
-  method text NOT NULL CHECK (method IN ('upi','card','netbanking','wallet','cod')),
+  method text NOT NULL CHECK (method ~ '^[a-z][a-z0-9_]{0,39}$'),
   currency text NOT NULL,
   amount integer NOT NULL CHECK (amount > 0),
   status text NOT NULL CHECK (status IN ('pending','succeeded','failed','cancelled','timed_out','partially_refunded','refunded')),
@@ -95,11 +98,14 @@ CREATE TABLE IF NOT EXISTS payments (
   created_at timestamptz NOT NULL DEFAULT now(),
   verified_at timestamptz
 );
+ALTER TABLE payments DROP CONSTRAINT IF EXISTS payments_method_check;
+ALTER TABLE payments ADD CONSTRAINT payments_method_check
+  CHECK (method ~ '^[a-z][a-z0-9_]{0,39}$');
 CREATE TABLE IF NOT EXISTS payment_attempts (
   id uuid PRIMARY KEY,
   payment_id uuid NOT NULL REFERENCES payments(id),
   attempt_number integer NOT NULL CHECK (attempt_number > 0),
-  method text NOT NULL CHECK (method IN ('upi','card','netbanking','wallet','cod')),
+  method text NOT NULL CHECK (method ~ '^[a-z][a-z0-9_]{0,39}$'),
   status text NOT NULL CHECK (status IN ('pending','succeeded','failed','cancelled','timed_out')),
   idempotency_key text NOT NULL UNIQUE,
   provider_reference text NOT NULL UNIQUE,
@@ -108,6 +114,9 @@ CREATE TABLE IF NOT EXISTS payment_attempts (
   completed_at timestamptz,
   UNIQUE (payment_id, attempt_number)
 );
+ALTER TABLE payment_attempts DROP CONSTRAINT IF EXISTS payment_attempts_method_check;
+ALTER TABLE payment_attempts ADD CONSTRAINT payment_attempts_method_check
+  CHECK (method ~ '^[a-z][a-z0-9_]{0,39}$');
 CREATE TABLE IF NOT EXISTS payment_events (
   id uuid PRIMARY KEY,
   payment_id uuid NOT NULL REFERENCES payments(id),

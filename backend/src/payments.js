@@ -10,8 +10,25 @@ import { one } from "./db.js";
 import { field, integer, requireValue } from "./http.js";
 import { checkoutCurrencies, unitAmount } from "../../shared/pricing.mjs";
 
-export function paymentMode() {
-  return "demo";
+export function paymentMode(settings = {}) {
+  const mode = settings.paymentMode || "demo";
+  const webhookConfigured =
+    typeof settings.stripeWebhookSecret === "string" &&
+    settings.stripeWebhookSecret.startsWith("whsec_");
+  if (mode === "demo") return "demo";
+  if (
+    mode === "stripe-test" &&
+    settings.stripeSecretKey?.startsWith("sk_test_") &&
+    webhookConfigured
+  )
+    return "stripe-test";
+  if (
+    mode === "stripe-live" &&
+    settings.stripeSecretKey?.startsWith("sk_live_") &&
+    webhookConfigured
+  )
+    return "stripe-live";
+  return "unavailable";
 }
 
 export function razorpay(settings) {
@@ -47,11 +64,11 @@ export function razorpay(settings) {
     );
     return response.json();
   }
-  async function stripeRequest(path, body) {
+  async function stripeRequest(path, body, idempotencyKey) {
     requireValue(
-      mode === "stripe-test",
+      mode === "stripe-test" || mode === "stripe-live",
       503,
-      "Stripe test checkout needs a valid server-side test key.",
+      "Stripe checkout is not configured. Your bag has been saved.",
     );
     let response;
     try {
@@ -60,6 +77,7 @@ export function razorpay(settings) {
         headers: {
           Authorization: "Bearer " + settings.stripeSecretKey,
           "Content-Type": "application/x-www-form-urlencoded",
+          ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {}),
         },
         body,
         signal: AbortSignal.timeout(12000),
@@ -70,7 +88,7 @@ export function razorpay(settings) {
     requireValue(
       response.ok,
       502,
-      "Stripe could not process this request. Please check the test account and try again.",
+      "Stripe could not process this request. Please check the Stripe Dashboard and try again.",
     );
     return response.json();
   }
@@ -111,16 +129,24 @@ export function razorpay(settings) {
       );
       form.set(`line_items[${index}][quantity]`, String(item.quantity));
     });
-    const session = await stripeRequest("checkout/sessions", form.toString());
+    const session = await stripeRequest(
+      "checkout/sessions",
+      form.toString(),
+      "yume-checkout-" + attemptId,
+    );
     requireValue(
       session.id &&
-        /^cs_test_[a-zA-Z0-9]+$/.test(session.id) &&
+        new RegExp(
+          "^cs_" +
+            (mode === "stripe-live" ? "live" : "test") +
+            "_[a-zA-Z0-9]+$",
+        ).test(session.id) &&
         session.amount_total === amount &&
         session.currency === currency.toLowerCase() &&
         typeof session.url === "string" &&
         session.url.startsWith("https://checkout.stripe.com/"),
       502,
-      "Stripe returned an inconsistent test checkout.",
+      "Stripe returned an inconsistent checkout.",
     );
     return session;
   }
@@ -129,12 +155,13 @@ export function razorpay(settings) {
     secret: settings.razorSecret,
     mode,
     create: (amount, receipt, items, userId, currency = "INR") =>
-      mode === "stripe-test"
+      mode === "stripe-test" || mode === "stripe-live"
         ? createStripeCheckout(amount, receipt, items, userId, currency)
         : request("orders", { amount, currency: "INR", receipt }),
     payment: (id) => request("payments/" + encodeURIComponent(id)),
     stripeSession: (id) =>
       stripeRequest("checkout/sessions/" + encodeURIComponent(id)),
+    webhookSecret: settings.stripeWebhookSecret,
   };
 }
 async function completeAttempt(
@@ -195,9 +222,161 @@ async function completeAttempt(
   }
   return id;
 }
+function stripeWebhookEvent(signature, body, secret) {
+  requireValue(
+    Buffer.isBuffer(body) &&
+      typeof signature === "string" &&
+      typeof secret === "string",
+    400,
+    "Invalid Stripe webhook.",
+  );
+  const parts = signature.split(",");
+  const timestamp = parts
+    .find((part) => part.startsWith("t="))
+    ?.slice(2);
+  const signatures = parts
+    .filter((part) => part.startsWith("v1="))
+    .map((part) => part.slice(3))
+    .filter((part) => /^[a-f0-9]{64}$/i.test(part));
+  requireValue(
+    timestamp && /^\d+$/.test(timestamp) && signatures.length > 0,
+    400,
+    "Invalid Stripe webhook signature.",
+  );
+  requireValue(
+    Math.abs(Date.now() / 1000 - Number(timestamp)) <= 300,
+    400,
+    "Expired Stripe webhook signature.",
+  );
+  const expected = createHmac("sha256", secret)
+    .update(timestamp + "." + body.toString("utf8"))
+    .digest();
+  requireValue(
+    signatures.some((signatureValue) =>
+      timingSafeEqual(expected, Buffer.from(signatureValue, "hex")),
+    ),
+    400,
+    "Invalid Stripe webhook signature.",
+  );
+  try {
+    return JSON.parse(body.toString("utf8"));
+  } catch {
+    requireValue(false, 400, "Invalid Stripe webhook payload.");
+  }
+}
+async function completeStripePayment(tx, attempt, session, mode, eventId, eventType) {
+  const prefix = mode === "stripe-live" ? "cs_live_" : "cs_test_";
+  const paymentIntent =
+    typeof session.payment_intent === "string"
+      ? session.payment_intent
+      : session.payment_intent?.id;
+  const methodTypes = session.payment_method_types;
+  requireValue(
+    session.id === attempt.provider_order &&
+      session.id.startsWith(prefix) &&
+      session.status === "complete" &&
+      session.payment_status === "paid" &&
+      session.mode === "payment" &&
+      session.client_reference_id === attempt.id &&
+      session.metadata?.attempt_id === attempt.id &&
+      session.metadata?.user_id === attempt.user_id &&
+      session.amount_total === (attempt.charge_amount ?? attempt.amount) &&
+      session.currency === attempt.currency.toLowerCase() &&
+      typeof paymentIntent === "string" &&
+      /^pi_[A-Za-z0-9]+$/.test(paymentIntent) &&
+      Array.isArray(methodTypes) &&
+      methodTypes.every((method) => /^[a-z][a-z0-9_]{0,39}$/.test(method)),
+    409,
+    "Stripe has not confirmed this payment for the current order.",
+  );
+  const method = methodTypes.length === 1 ? methodTypes[0] : "stripe";
+  const paymentModeValue = mode === "stripe-live" ? "live" : "test";
+  const orderMode = mode === "stripe-live" ? "stripe-live" : "stripe-test";
+  const priorPayment = await one(
+    tx,
+    "SELECT id,order_id,transaction_id FROM payments WHERE checkout_attempt_id=$1 FOR UPDATE",
+    [attempt.id],
+  );
+  if (priorPayment) {
+    requireValue(
+      priorPayment.transaction_id === paymentIntent && priorPayment.order_id,
+      409,
+      "This Stripe checkout was already recorded with different payment details.",
+    );
+    await tx.query(
+      "INSERT INTO payment_events(id,payment_id,provider,provider_event_id,event_type,payload) VALUES($1,$2,'stripe',$3,$4,$5::jsonb) ON CONFLICT(provider_event_id) DO NOTHING",
+      [
+        randomUUID(),
+        priorPayment.id,
+        eventId,
+        eventType,
+        JSON.stringify({
+          sessionId: session.id,
+          amount: session.amount_total,
+          currency: session.currency,
+          paymentIntent,
+        }),
+      ],
+    );
+    return priorPayment.order_id;
+  }
+  const orderId = await completeAttempt(
+    tx,
+    attempt,
+    attempt.user_id,
+    paymentIntent,
+    orderMode,
+  );
+  const payment = await one(
+    tx,
+    "INSERT INTO payments(id,checkout_attempt_id,order_id,user_id,provider,mode,method,currency,amount,status,idempotency_key,transaction_id,verified_at) VALUES($1,$2,$3,$4,'stripe',$5,$6,$7,$8,'succeeded',$9,$10,now()) RETURNING id",
+    [
+      randomUUID(),
+      attempt.id,
+      orderId,
+      attempt.user_id,
+      paymentModeValue,
+      method,
+      attempt.currency,
+      attempt.charge_amount ?? attempt.amount,
+      "stripe-checkout:" + attempt.id,
+      paymentIntent,
+    ],
+  );
+  await tx.query(
+    "INSERT INTO payment_attempts(id,payment_id,attempt_number,method,status,idempotency_key,provider_reference,completed_at) VALUES($1,$2,1,$3,'succeeded',$4,$5,now())",
+    [
+      randomUUID(),
+      payment.id,
+      method,
+      "stripe-session:" + session.id,
+      session.id,
+    ],
+  );
+  await tx.query(
+    "INSERT INTO payment_events(id,payment_id,provider,provider_event_id,event_type,payload) VALUES($1,$2,'stripe',$3,$4,$5::jsonb) ON CONFLICT(provider_event_id) DO NOTHING",
+    [
+      randomUUID(),
+      payment.id,
+      eventId,
+      eventType,
+      JSON.stringify({
+        sessionId: session.id,
+        amount: session.amount_total,
+        currency: session.currency,
+        paymentIntent,
+      }),
+    ],
+  );
+  return orderId;
+}
 export function paymentRoutes(app, db, gateway) {
-  gateway = { ...gateway, mode: "demo" };
   app.post("/api/checkout", guard(), async (req, res) => {
+    requireValue(
+      gateway.mode !== "unavailable",
+      503,
+      "Checkout is paused until Stripe configuration is complete.",
+    );
     const user = req.user.id;
     const currency = req.body?.currency ?? "INR";
     requireValue(
@@ -242,15 +421,10 @@ export function paymentRoutes(app, db, gateway) {
         "This bag exceeds the checkout limit of ₹10,00,000.",
       );
       const snapshot = JSON.stringify(items);
-      const provider =
-        gateway.mode === "demo"
-          ? "demo"
-          : gateway.mode === "stripe-test"
-            ? "stripe-test"
-            : "razorpay";
+      const provider = gateway.mode;
       const existing = await one(
         tx,
-        "SELECT a.* FROM checkout_attempts a LEFT JOIN orders o ON o.attempt_id=a.id WHERE a.user_id=$1 AND a.items=$2::jsonb AND o.id IS NULL AND (CASE WHEN left(a.provider_order,11)='demo_order_' THEN 'demo' WHEN left(a.provider_order,8)='cs_test_' THEN 'stripe-test' ELSE 'razorpay' END)=$3 AND a.delivery=$4::jsonb AND a.currency=$5 AND a.created_at>now()-interval '15 minutes' ORDER BY a.created_at DESC LIMIT 1",
+        "SELECT a.* FROM checkout_attempts a LEFT JOIN orders o ON o.attempt_id=a.id WHERE a.user_id=$1 AND a.items=$2::jsonb AND o.id IS NULL AND (CASE WHEN left(a.provider_order,11)='demo_order_' THEN 'demo' WHEN left(a.provider_order,8)='cs_test_' THEN 'stripe-test' WHEN left(a.provider_order,8)='cs_live_' THEN 'stripe-live' ELSE 'razorpay' END)=$3 AND a.delivery=$4::jsonb AND a.currency=$5 AND a.created_at>now()-interval '15 minutes' ORDER BY a.created_at DESC LIMIT 1",
         [user, snapshot, provider, JSON.stringify(delivery), currency],
       );
       if (existing) return existing;
@@ -263,7 +437,7 @@ export function paymentRoutes(app, db, gateway) {
               currency: "INR",
             }
           : await gateway.create(chargeAmount, id, items, user, currency);
-      if (gateway.mode !== "demo" && gateway.mode !== "stripe-test")
+      if (gateway.mode !== "demo" && !gateway.mode.startsWith("stripe-"))
         requireValue(
           order.id && order.amount === amount && order.currency === "INR",
           502,
@@ -284,17 +458,21 @@ export function paymentRoutes(app, db, gateway) {
         ],
       );
     });
-    if (gateway.mode === "stripe-test") {
+    if (gateway.mode === "stripe-test" || gateway.mode === "stripe-live") {
       const session = await gateway.stripeSession(attempt.provider_order);
+      const prefix = gateway.mode === "stripe-live" ? "cs_live_" : "cs_test_";
       requireValue(
         session.id === attempt.provider_order &&
+          session.id.startsWith(prefix) &&
           session.amount_total === (attempt.charge_amount ?? attempt.amount) &&
           session.currency === attempt.currency.toLowerCase() &&
+          ((session.status === "open" && session.payment_status === "unpaid") ||
+            session.payment_status === "paid") &&
           (session.payment_status === "paid" ||
             (typeof session.url === "string" &&
               session.url.startsWith("https://checkout.stripe.com/"))),
         502,
-        "Stripe returned an inconsistent test checkout.",
+        "Stripe returned an inconsistent checkout.",
       );
       res.json({
         stripe: true,
@@ -607,22 +785,80 @@ export function paymentRoutes(app, db, gateway) {
       });
     },
   );
+  app.post("/api/webhooks/stripe", async (req, res) => {
+    requireValue(
+      (gateway.mode === "stripe-test" || gateway.mode === "stripe-live") &&
+        gateway.webhookSecret,
+      503,
+      "Stripe webhooks are not configured.",
+    );
+    const event = stripeWebhookEvent(
+      req.headers["stripe-signature"],
+      req.body,
+      gateway.webhookSecret,
+    );
+    requireValue(
+      typeof event.id === "string" && /^evt_[A-Za-z0-9]+$/.test(event.id),
+      400,
+      "Invalid Stripe event.",
+    );
+    if (
+      ![
+        "checkout.session.completed",
+        "checkout.session.async_payment_succeeded",
+      ].includes(event.type)
+    ) {
+      res.json({ received: true });
+      return;
+    }
+    const session = event.data?.object;
+    requireValue(
+      session &&
+        typeof session.id === "string" &&
+        typeof session.metadata?.attempt_id === "string" &&
+        typeof session.metadata?.user_id === "string",
+      400,
+      "Invalid Stripe checkout event.",
+    );
+    if (session.payment_status !== "paid") {
+      res.json({ received: true });
+      return;
+    }
+    const orderId = await db.transaction(async (tx) => {
+      const attempt = await one(
+        tx,
+        "SELECT * FROM checkout_attempts WHERE id=$1 AND user_id=$2 AND provider_order=$3 FOR UPDATE",
+        [session.metadata.attempt_id, session.metadata.user_id, session.id],
+      );
+      requireValue(attempt, 404, "Stripe checkout attempt not found.");
+      return completeStripePayment(
+        tx,
+        attempt,
+        session,
+        gateway.mode,
+        event.id,
+        event.type,
+      );
+    });
+    res.json({ received: true, order_id: orderId });
+  });
   app.post("/api/checkout/stripe/verify", guard(), async (req, res) => {
     requireValue(
-      gateway.mode === "stripe-test" && gateway.stripeSession,
+      (gateway.mode === "stripe-test" || gateway.mode === "stripe-live") &&
+        gateway.stripeSession,
       503,
-      "Stripe test checkout is not configured.",
+      "Stripe checkout is not configured.",
     );
     const sessionId = req.body.session_id;
+    const prefix = gateway.mode === "stripe-live" ? "cs_live_" : "cs_test_";
     requireValue(
-      typeof sessionId === "string" && /^cs_test_[a-zA-Z0-9]+$/.test(sessionId),
+      typeof sessionId === "string" &&
+        sessionId.startsWith(prefix) &&
+        /^[a-zA-Z0-9_]+$/.test(sessionId),
       400,
       "Invalid Stripe checkout session.",
     );
     const result = await db.transaction(async (tx) => {
-      await tx.query("SELECT id FROM users WHERE id=$1 FOR UPDATE", [
-        req.user.id,
-      ]);
       const attempt = await one(
         tx,
         "SELECT * FROM checkout_attempts WHERE provider_order=$1 AND user_id=$2 FOR UPDATE",
@@ -630,26 +866,14 @@ export function paymentRoutes(app, db, gateway) {
       );
       requireValue(attempt, 404, "Checkout not found.");
       const session = await gateway.stripeSession(sessionId);
-      const payment =
-        typeof session.payment_intent === "string"
-          ? session.payment_intent
-          : session.payment_intent?.id;
-      requireValue(
-        session.id === attempt.provider_order &&
-          session.status === "complete" &&
-          session.payment_status === "paid" &&
-          session.mode === "payment" &&
-          session.client_reference_id === attempt.id &&
-          session.metadata?.attempt_id === attempt.id &&
-          session.metadata?.user_id === req.user.id &&
-          session.amount_total === (attempt.charge_amount ?? attempt.amount) &&
-          session.currency === attempt.currency.toLowerCase() &&
-          typeof payment === "string" &&
-          payment.length <= 255,
-        409,
-        "Stripe has not confirmed this test payment yet.",
+      return completeStripePayment(
+        tx,
+        attempt,
+        session,
+        gateway.mode,
+        "stripe-verification:" + session.id,
+        "checkout.session.verified",
       );
-      return completeAttempt(tx, attempt, req.user.id, payment, "stripe-test");
     });
     res.json({ id: result, stripe: true });
   });

@@ -8,7 +8,9 @@ export const prices = Object.freeze({
   JPY: { multiplier: 0.017375, digits: 0 },
 });
 export function checkoutCurrencies(mode) {
-  return ["stripe-test", "demo"].includes(mode) ? Object.keys(prices) : ["INR"];
+  return ["stripe-test", "stripe-live", "demo"].includes(mode)
+    ? Object.keys(prices)
+    : ["INR"];
 }
 export function unitAmount(paise, currency) {
   const numerator = Math.round(prices[currency].multiplier * 10000000);

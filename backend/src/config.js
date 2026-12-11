@@ -13,6 +13,9 @@ export const config = {
   demo:
     env.DEMO_ACCOUNTS === "true" ||
     (!env.DEMO_ACCOUNTS && env.NODE_ENV !== "production"),
+  paymentMode: env.PAYMENT_MODE || "demo",
+  stripeSecretKey: env.STRIPE_SECRET_KEY,
+  stripeWebhookSecret: env.STRIPE_WEBHOOK_SECRET,
   adminEmail: env.ADMIN_EMAIL,
   adminPassword: env.ADMIN_PASSWORD,
   cloud: env.CLOUDINARY_CLOUD_NAME,

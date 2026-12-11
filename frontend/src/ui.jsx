@@ -190,6 +190,9 @@ export function Bag({
   currency = "INR",
 }) {
   const total = cartAmount(bag, currency);
+  const checkoutAvailable = ["demo", "stripe-test", "stripe-live"].includes(
+    paymentMode,
+  );
   if (!bag.length && !retry)
     return (
       <Empty
@@ -267,9 +270,7 @@ export function Bag({
         <button
           className="primary full"
           data-feedback="checkout"
-          disabled={
-            working || (!guest && paymentMode !== "demo")
-          }
+          disabled={working || (!guest && !checkoutAvailable)}
           type={user && !retry ? "submit" : "button"}
           form={user && !retry ? "delivery-form" : undefined}
           onClick={user && !retry ? undefined : () => checkout()}
@@ -282,14 +283,20 @@ export function Bag({
                 ? "Retry payment verification"
                 : paymentMode === "demo"
                   ? "Continue to demo payment"
-                  : paymentMode !== "demo"
-                    ? "Checkout paused for safety"
-                    : "Continue to demo payment"}
+                  : paymentMode === "stripe-live"
+                    ? "Continue to secure Stripe checkout"
+                    : paymentMode === "stripe-test"
+                      ? "Continue to Stripe test checkout"
+                      : "Checkout paused for safety"}
         </button>
         <small>
           {paymentMode === "demo"
             ? "Demo checkout — no payment will be collected."
-            : "Checkout is paused because this storefront is not reporting demo-only payment mode."}
+            : paymentMode === "stripe-live"
+              ? "Secure payment hosted by Stripe. Available methods depend on your Stripe account and currency."
+              : paymentMode === "stripe-test"
+                ? "Stripe test mode — no real payment will be collected."
+                : "Checkout is paused until a supported payment mode is confirmed."}
         </small>
       </aside>
     </div>

@@ -1,7 +1,7 @@
 import { after, before, test } from "node:test";
 import { readFile } from "node:fs/promises";
 import assert from "node:assert/strict";
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, createHmac, randomUUID } from "node:crypto";
 import { openDatabase, one } from "../src/db.js";
 import { seed } from "../src/seed.js";
 import { createApp } from "../src/app.js";
@@ -65,7 +65,7 @@ after(async () => {
   await new Promise((resolve) => server.close(resolve));
   await db.close();
 });
-test("Demo payments stay enabled even when provider credentials and flags are set", () => {
+test("Stripe requires an explicit mode, matching key, and webhook secret", () => {
   assert.equal(
     paymentMode({
       stripeSecretKey: "sk_test_fixture",
@@ -79,12 +79,34 @@ test("Demo payments stay enabled even when provider credentials and flags are se
   );
   assert.equal(
     paymentMode({
-      paymentProvider: "stripe",
+      paymentMode: "stripe-test",
       stripeSecretKey: "sk_test_fixture",
-      enableRealPayments: true,
-      demoPayments: false,
+      stripeWebhookSecret: "whsec_fixture",
     }),
-    "demo",
+    "stripe-test",
+  );
+  assert.equal(
+    paymentMode({
+      paymentMode: "stripe-live",
+      stripeSecretKey: "sk_live_fixture",
+      stripeWebhookSecret: "whsec_fixture",
+    }),
+    "stripe-live",
+  );
+  assert.equal(
+    paymentMode({
+      paymentMode: "stripe-live",
+      stripeSecretKey: "sk_test_fixture",
+      stripeWebhookSecret: "whsec_fixture",
+    }),
+    "unavailable",
+  );
+  assert.equal(
+    paymentMode({
+      paymentMode: "stripe-live",
+      stripeSecretKey: "sk_live_fixture",
+    }),
+    "unavailable",
   );
 });
 
@@ -857,5 +879,204 @@ test("Provider gateways stay disabled even when credentials are configured", asy
     assert.deepEqual(calls, []);
   } finally {
     globalThis.fetch = originalFetch;
+  }
+});
+
+test("Stripe Checkout verifies payment, records it once, and accepts signed webhooks", async () => {
+  const stripeSettings = {
+    ...settings,
+    paymentMode: "stripe-test",
+    stripeSecretKey: "sk_test_fixture",
+    stripeWebhookSecret: "whsec_fixture",
+  };
+  const stripeDb = await openDatabase({
+    ...stripeSettings,
+    localData: "memory://",
+  });
+  let stripeServer;
+  const originalFetch = globalThis.fetch;
+  let session;
+  let paymentCompleted = false;
+  const stripeCalls = [];
+  globalThis.fetch = async (url, options = {}) => {
+    if (!String(url).startsWith("https://api.stripe.com/"))
+      return originalFetch(url, options);
+    stripeCalls.push({ url: String(url), options });
+    if (options.method === "POST") {
+      const body = new URLSearchParams(options.body);
+      const quantity = Number(body.get("line_items[0][quantity]"));
+      const unitAmount = Number(
+        body.get("line_items[0][price_data][unit_amount]"),
+      );
+      session = {
+        id: "cs_test_checkout123",
+        url: "https://checkout.stripe.com/c/pay/cs_test_checkout123",
+        amount_total: quantity * unitAmount,
+        currency: body.get("line_items[0][price_data][currency]"),
+        status: "open",
+        payment_status: "unpaid",
+        mode: "payment",
+        client_reference_id: body.get("client_reference_id"),
+        metadata: {
+          attempt_id: body.get("metadata[attempt_id]"),
+          user_id: body.get("metadata[user_id]"),
+        },
+        payment_intent: null,
+        payment_method_types: ["card"],
+      };
+      return new Response(JSON.stringify(session), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+    return new Response(
+      JSON.stringify({
+        ...session,
+        status: paymentCompleted ? "complete" : "open",
+        payment_status: paymentCompleted ? "paid" : "unpaid",
+        payment_intent: paymentCompleted ? "pi_testfixture123" : null,
+      }),
+      { status: 200, headers: { "Content-Type": "application/json" } },
+    );
+  };
+  try {
+    await seed(stripeDb, stripeSettings);
+    stripeServer = createApp(stripeDb, stripeSettings).listen(
+      0,
+      "127.0.0.1",
+    );
+    await new Promise((resolve) => stripeServer.once("listening", resolve));
+    const stripeBase =
+      "http://127.0.0.1:" + stripeServer.address().port + "/api";
+    const call = async (
+      path,
+      { token, method = "GET", body, status = 200 } = {},
+    ) => {
+      const response = await originalFetch(stripeBase + path, {
+        method,
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: "Bearer " + token } : {}),
+        },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+      const data = await response.json();
+      assert.equal(response.status, status, JSON.stringify(data));
+      return data;
+    };
+    const settingsResult = await call("/settings");
+    assert.equal(settingsResult.paymentMode, "stripe-test");
+    const buyerSession = await call("/auth/login", {
+      method: "POST",
+      body: { email: "buyer@yume.example", password: "YumeDemo24!" },
+    });
+    const product = (await call("/catalog")).products[0];
+    await call("/bag/cart/" + product.id, {
+      token: buyerSession.token,
+      method: "PUT",
+      body: { quantity: 1 },
+    });
+    const checkout = await call("/checkout", {
+      token: buyerSession.token,
+      method: "POST",
+      body: {
+        delivery,
+        currency: "INR",
+        expectedAmount: product.price,
+      },
+    });
+    assert.equal(checkout.stripe, true);
+    assert.match(checkout.checkout_url, /^https:\/\/checkout\.stripe\.com\//);
+    paymentCompleted = true;
+    const createSession = stripeCalls.find(
+      (request) => request.options.method === "POST",
+    );
+    assert.equal(
+      createSession.options.headers["Idempotency-Key"].startsWith(
+        "yume-checkout-",
+      ),
+      true,
+    );
+    assert.equal(
+      new URLSearchParams(createSession.options.body).has(
+        "payment_method_types[0]",
+      ),
+      false,
+      "Stripe Dashboard dynamic payment methods remain enabled",
+    );
+    const verified = await call("/checkout/stripe/verify", {
+      token: buyerSession.token,
+      method: "POST",
+      body: { session_id: checkout.session_id },
+    });
+    assert.equal(verified.stripe, true);
+    let payments = await call("/payments", { token: buyerSession.token });
+    assert.equal(payments.length, 1);
+    assert.equal(payments[0].provider, "stripe");
+    assert.equal(payments[0].mode, "test");
+    assert.equal(payments[0].method, "card");
+    assert.equal(payments[0].status, "succeeded");
+    assert.equal((await call("/orders", { token: buyerSession.token })).length, 1);
+
+    const eventBody = JSON.stringify({
+      id: "evt_testfixture123",
+      type: "checkout.session.completed",
+      data: {
+        object: {
+          ...session,
+          status: "complete",
+          payment_status: "paid",
+          payment_intent: "pi_testfixture123",
+        },
+      },
+    });
+    const timestamp = String(Math.floor(Date.now() / 1000));
+    const signature = createHmac("sha256", stripeSettings.stripeWebhookSecret)
+      .update(timestamp + "." + eventBody)
+      .digest("hex");
+    const invalidWebhook = await originalFetch(
+      stripeBase + "/webhooks/stripe",
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Stripe-Signature": "t=" + timestamp + ",v1=" + "0".repeat(64),
+        },
+        body: eventBody,
+      },
+    );
+    assert.equal(invalidWebhook.status, 400);
+    const webhook = await originalFetch(stripeBase + "/webhooks/stripe", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Stripe-Signature": "t=" + timestamp + ",v1=" + signature,
+      },
+      body: eventBody,
+    });
+    assert.equal(webhook.status, 200, await webhook.clone().text());
+    const repeatedWebhook = await originalFetch(
+      stripeBase + "/webhooks/stripe",
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Stripe-Signature": "t=" + timestamp + ",v1=" + signature,
+        },
+        body: eventBody,
+      },
+    );
+    assert.equal(repeatedWebhook.status, 200);
+    payments = await call("/payments", { token: buyerSession.token });
+    assert.equal(payments.length, 1);
+    assert.equal(
+      (await call("/orders", { token: buyerSession.token })).length,
+      1,
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (stripeServer)
+      await new Promise((resolve) => stripeServer.close(resolve));
+    await stripeDb.close();
   }
 });

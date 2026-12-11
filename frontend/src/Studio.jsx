@@ -17,6 +17,7 @@ const roleNames = { admin: "Admin", sales: "Sales person", user: "Buyer" };
 const paymentLabels = {
   demo: "Demo order · no charge",
   "stripe-test": "Stripe test payment",
+  "stripe-live": "Paid with Stripe",
   test: "Razorpay test payment",
   live: "Paid with Razorpay",
   razorpay: "Razorpay payment",
@@ -27,6 +28,7 @@ const methodLabels = {
   netbanking: "Net banking",
   wallet: "Digital wallet",
   cod: "Cash on delivery",
+  stripe: "Stripe Checkout",
 };
 const stages = ["Processing", "Shipped", "Delivered"];
 const shortDate = (date) =>
@@ -171,8 +173,8 @@ function Payments({ rows, busy, refund }) {
     return (
       <Empty
         icon={CreditCard}
-        title="No demo transactions yet"
-        detail="Simulated checkout attempts will appear here."
+        title="No payment records yet"
+        detail="Demo and Stripe checkout attempts appear here."
       />
     );
   return (
@@ -188,8 +190,15 @@ function Payments({ rows, busy, refund }) {
           <article className="payment-record" key={payment.id}>
             <div className="payment-record-head">
               <div>
-                <small>DEMO · No money collected</small>
-                <h3>{payment.transaction_id || "Demo payment"}</h3>
+                <small>
+                  {payment.provider === "demo"
+                    ? "DEMO · No money collected"
+                    : payment.provider.toUpperCase() +
+                      " · " +
+                      payment.mode.toUpperCase() +
+                      " MODE"}
+                </small>
+                <h3>{payment.transaction_id || "Payment record"}</h3>
                 <span>
                   {payment.order_id
                     ? "Order #" + payment.order_id.slice(0, 8).toUpperCase()
@@ -206,7 +215,7 @@ function Payments({ rows, busy, refund }) {
               {new Date(payment.created_at).toLocaleString("en-IN")}
             </p>
             <details>
-              <summary>Attempts and simulated refunds</summary>
+              <summary>Attempts and refunds</summary>
               <ul>
                 {payment.attempts.map((attempt) => (
                   <li key={attempt.reference}>
@@ -223,7 +232,8 @@ function Payments({ rows, busy, refund }) {
                 ))}
               </ul>
             </details>
-            {remaining > 0 &&
+            {payment.provider === "demo" &&
+              remaining > 0 &&
               ["succeeded", "partially_refunded"].includes(payment.status) && (
                 <form
                   className="form payment-refund"
@@ -263,6 +273,12 @@ function Payments({ rows, busy, refund }) {
                     Record simulated refund
                   </button>
                 </form>
+              )}
+            {payment.provider === "stripe" &&
+              ["succeeded", "partially_refunded"].includes(payment.status) && (
+                <p className="preview-note">
+                  Manage Stripe refunds in your Stripe Dashboard.
+                </p>
               )}
           </article>
         );

@@ -291,7 +291,7 @@ try {
     route.fulfill({
       status: 200,
       contentType: "application/json",
-      body: JSON.stringify({ demoAccounts: true, paymentMode: "stripe-test" }),
+      body: JSON.stringify({ demoAccounts: true, paymentMode: "unavailable" }),
     }),
   );
   await page.reload();
@@ -301,6 +301,21 @@ try {
   });
   await pausedCheckout.waitFor();
   assert.equal(await pausedCheckout.isDisabled(), true);
+  await page.unroute("**/api/settings");
+  await page.route("**/api/settings", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ demoAccounts: true, paymentMode: "stripe-live" }),
+    }),
+  );
+  await page.reload();
+  const stripeCheckout = page.getByRole("button", {
+    name: "Continue to secure Stripe checkout",
+    exact: true,
+  });
+  await stripeCheckout.waitFor();
+  assert.equal(await stripeCheckout.isDisabled(), false);
   await page.unroute("**/api/settings");
   await page.reload();
   await page
@@ -415,7 +430,7 @@ try {
   await page.getByText("buyer@yume.example").waitFor();
   assert.deepEqual(errors, []);
   console.log(
-    "Desktop, mobile, artwork autoplay and pause controls, reduced motion, filters, guest bag, wishlist, demo-only checkout safety, saved addresses, and painting upload in the admin studio passed.",
+    "Desktop/mobile, artwork transitions, filters, bag and wishlist, demo/Stripe checkout-mode gating, saved addresses, and admin product upload passed.",
   );
 } finally {
   await browser?.close();

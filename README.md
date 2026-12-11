@@ -28,7 +28,7 @@ npm run dev
 
 Open [the local storefront](http://localhost:5173). The API exposes [its health endpoint](http://localhost:4000/api/health). A first local start creates the catalog and local demo accounts in `backend/data/`. The Vite development server proxies `/api` to port 4000.
 
-Local browsing, login and studio management work without payment-provider keys. The sign-in dialog has local demo-account shortcuts while `DEMO_ACCOUNTS` is enabled. Checkout is always simulated: it never contacts a payment provider, redirects to one, or collects money.
+Local browsing, login and studio management work without payment-provider keys. The sign-in dialog has local demo-account shortcuts while `DEMO_ACCOUNTS` is enabled. Checkout defaults to simulated mode. Stripe test or live checkout requires an explicit server-side `PAYMENT_MODE`, matching Stripe secret key, and webhook signing secret; card details are entered only on Stripe-hosted Checkout.
 
 For a private production install, set `DEMO_ACCOUNTS=false` and configure a private `ADMIN_EMAIL` and `ADMIN_PASSWORD`. The private admin page is available at `/admin`, has no storefront navigation link, and requires that admin account. Server-side role checks still protect every admin API. Existing public demo accounts are disabled and their sessions revoked when a production instance starts with private-admin settings.
 
@@ -54,7 +54,7 @@ The local database runs through PGlite. On Render the API uses managed PostgreSQ
 | Inventory | Sellers can list paintings with a title, medium, dimensions, price and photograph. Configured Cloudinary installations use signed uploads. Otherwise the shop resizes the photograph and saves it with the listing in PostgreSQL. Admins manage the entire catalog. |
 | Wishlist and bag | Guests can add pieces, edit quantities and return to their bag on the same device. Signing in merges it with their account bag. Wishlists persist per account. |
 | International pricing | The header switcher remembers INR, USD, EUR, GBP or JPY on this device. The bag, filters and demo checkout use the selected currency. The shop uses fixed conversion factors based on the 10 December 2026 reference rates, with rounding per item. The factors are in [shared/pricing.mjs](shared/pricing.mjs). |
-| Checkout and fulfillment | Buyers review the server-priced bag and enter a delivery address. Saved addresses are private to the account, support multiple labels, and prefill the default at checkout. Demo checkout displays payment-method icons and sample brand names, and can simulate success, failure, pending, cancellation and timeout without contacting Stripe or another provider or collecting payment details. Payment attempts, demo transaction references and simulated refunds are persisted. Admins can record shipment details and fulfillment progress. |
+| Checkout and fulfillment | Buyers review the server-priced bag and enter a delivery address. Saved addresses are private to the account, support multiple labels, and prefill the default at checkout. Demo checkout displays method icons and simulates outcomes without contacting a provider. Explicitly enabled Stripe Checkout uses methods enabled and eligible in the Stripe Dashboard, records verified payments and orders, and processes signed webhooks. Stripe card details stay on Stripe. Simulated refunds remain demo-only; manage live Stripe refunds in Stripe. |
 | Dashboards | Buyers see purchases and their payment history. Sellers see the lines they supplied. Admins view sales totals, manage accounts, update fulfillment and review demo payments/refunds. |
 | Hosting and verification | Vercel builds the frontend workspace. Render service and database definitions are in the root Blueprint. See the deployment table for live status. |
 
@@ -68,18 +68,20 @@ The local database runs through PGlite. On Render the API uses managed PostgreSQ
 | `DATABASE_URL` | PostgreSQL connection string, required in production |
 | `LOCAL_DATA_DIR` | Development PGlite directory, relative to the backend workspace |
 | `DEMO_ACCOUNTS` | Default on locally and off in production. Keep it off for a private installation. |
+| `PAYMENT_MODE` | Defaults to `demo`; `stripe-test` requires an `sk_test_` key and webhook secret; `stripe-live` requires an `sk_live_` key and webhook secret. A mismatch pauses checkout. |
+| `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | Private backend-only Stripe credentials. Set them in Render's secret environment settings, never in `VITE_` variables, source control, or chat. |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Private admin identity, required when demo accounts are off. Minimum password length is 12. Startup reconciles this identity and disables other administrators. |
 | `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | Cloudinary environment for signed uploads |
 | `VITE_API_BASE` | Optional API override. The default `/api` is proxied by Vite locally and by Vercel to the Render service in production. |
 
-Payments are hard-coded to demo mode in every environment; payment-provider credentials are neither required nor supported. Demo accounts are created for local development only. If upgrading a database that already contains demo accounts, the first private startup disables those accounts and revokes their sessions. Store private admin credentials in hosting-provider secret settings, not in source control or `VITE_` variables.
+Payments stay in demo mode unless the server explicitly selects a matching Stripe mode and credentials. Configure Stripe's webhook endpoint as `https://<your-api>/api/webhooks/stripe` for `checkout.session.completed` and `checkout.session.async_payment_succeeded`; Checkout dynamically presents the payment methods enabled for the Stripe account and eligible for the currency. Start in `stripe-test`, then set `stripe-live` only when ready to accept real charges. Demo accounts are created for local development only. If upgrading a database that already contains demo accounts, the first private startup disables those accounts and revokes their sessions. Store private admin and payment credentials in hosting-provider secret settings.
 
 ## Deploy
 
-1. In Render, create a Blueprint from this repository and its root [render.yaml](render.yaml). It provisions a free web service and a PostgreSQL database in Singapore with demo accounts disabled. Set `ADMIN_EMAIL`, `ADMIN_PASSWORD`, and `FRONTEND_ORIGIN`, and configure Cloudinary in Render's private environment settings if image uploads are needed. Checkout remains simulated and does not require payment-provider configuration.
+1. In Render, create a Blueprint from this repository and its root [render.yaml](render.yaml). It provisions a free web service and a PostgreSQL database in Singapore with demo accounts disabled. Set `ADMIN_EMAIL`, `ADMIN_PASSWORD`, and `FRONTEND_ORIGIN`, and configure Cloudinary in Render's private environment settings if image uploads are needed. `PAYMENT_MODE` defaults to `demo`; keep it there until Stripe test keys and the webhook secret are configured privately.
 2. Check `/api/health` on the assigned Render URL. A healthy database returns `{"status":"ok"}`.
 3. In Vercel, import the repository with root directory `frontend`, preset Vite, build command `npm run build` and output directory `dist`. The checked-in Vercel rewrite forwards `/api/*` to the Yume Render service. For a different backend, change that rewrite or set `VITE_API_BASE` and redeploy.
-4. Sign in with the private admin account at `/admin`. Public buyers can register, while seller accounts can be granted by the admin. Confirm `/api/settings` reports `paymentMode: "demo"` and use the checkout's simulated outcomes; no provider redirect or money movement occurs.
+4. Sign in with the private admin account at `/admin`. Public buyers can register, while seller accounts can be granted by the admin. In demo mode, `/api/settings` reports `paymentMode: "demo"` and checkout never contacts a provider. To activate test or live Stripe Checkout, set the corresponding server-side mode, key, and webhook secret in Render; then confirm `/api/settings` reports the selected Stripe mode. Live mode can charge customers.
 
 The free Render plan has service sleep and database lifetime limits. [Render free instance documentation](https://render.com/docs/free)
 
@@ -91,7 +93,7 @@ npm run build
 npm run test:browser
 ```
 
-The API tests start an isolated in-memory database and cover demo payment outcomes, persistent attempts, idempotency, access control, and simulated refunds. They also verify that configured provider credentials cannot activate provider checkout. The browser check starts its own API and Vite instances, opens installed Chrome, verifies desktop and mobile interactions, and checks artwork motion and reduced-motion behavior. Set `BROWSER_CHANNEL=msedge` to use installed Edge. To refresh the screenshots, run `npm run test:browser -- --screenshots`.
+The API tests start an isolated in-memory database and cover demo payment outcomes, Stripe mode/key validation, Checkout session verification, payment persistence, webhook signatures and idempotency, access control, and simulated refunds. The browser check starts its own API and Vite instances, verifies desktop/mobile interactions, checkout-mode gating, and reduced-motion behavior. Set `BROWSER_CHANNEL=msedge` to use installed Edge. To refresh the screenshots, run `npm run test:browser -- --screenshots`.
 
 ### Mobile storefront and admin studio
 

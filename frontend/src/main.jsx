@@ -380,7 +380,7 @@ function App() {
     go("orders");
     notify(
       isStripe
-        ? "Stripe test payment verified. Order #" +
+        ? "Stripe payment verified. Order #" +
             receipt.id.slice(0, 8).toUpperCase() +
             " confirmed."
         : "Order #" + receipt.id.slice(0, 8).toUpperCase() + " confirmed.",
