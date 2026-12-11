@@ -147,6 +147,71 @@ test("New accounts receive the buyer role, sessions follow current permissions a
   });
   await request("/auth/me", { token: registered.token, status: 401 });
 });
+test("Saved delivery addresses persist privately and can be updated or removed", async () => {
+  assert.deepEqual(await request("/addresses", { token: buyer.token }), []);
+  const home = await request("/addresses", {
+    token: buyer.token,
+    method: "POST",
+    status: 201,
+    body: { ...delivery, label: "Home", isDefault: true },
+  });
+  const office = await request("/addresses", {
+    token: buyer.token,
+    method: "POST",
+    status: 201,
+    body: {
+      ...delivery,
+      label: "Studio",
+      street: "24 Gallery Lane",
+      city: "North City",
+      isDefault: true,
+    },
+  });
+  assert.equal(office.isDefault, true);
+  assert.deepEqual(
+    (await request("/addresses", { token: buyer.token })).map((address) => [
+      address.label,
+      address.isDefault,
+    ]),
+    [
+      ["Studio", true],
+      ["Home", false],
+    ],
+  );
+  assert.deepEqual(await request("/addresses", { token: sales.token }), []);
+  await request("/addresses/" + office.id, {
+    token: sales.token,
+    method: "PUT",
+    body: { ...delivery, label: "Other", isDefault: true },
+    status: 404,
+  });
+  const updated = await request("/addresses/" + office.id, {
+    token: buyer.token,
+    method: "PUT",
+    body: {
+      ...delivery,
+      label: "Studio",
+      street: "25 Gallery Lane",
+      city: "North City",
+      isDefault: true,
+    },
+  });
+  assert.equal(updated.street, "25 Gallery Lane");
+  await request("/addresses/" + home.id, {
+    token: buyer.token,
+    method: "DELETE",
+    status: 204,
+  });
+  const remaining = await request("/addresses", { token: buyer.token });
+  assert.equal(remaining.length, 1);
+  assert.equal(remaining[0].isDefault, true);
+  await request("/addresses", {
+    token: buyer.token,
+    method: "POST",
+    status: 400,
+    body: { ...delivery, label: "Invalid", postalCode: "bad" },
+  });
+});
 test("Sales staff can manage their own signed uploads and admins can manage every product", async () => {
   await request("/manage/products", { status: 401 });
   await request("/uploads/sign", {

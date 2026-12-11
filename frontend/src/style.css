@@ -1885,6 +1885,17 @@ footer {
 .delivery-form h2 {
   font: 400 2rem var(--serif);
 }
+.remember-address {
+  display: flex !important;
+  align-items: center;
+  gap: 9px;
+  width: fit-content;
+}
+.remember-address input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--accent);
+}
 .delivery-form input:focus-visible,
 .shipment-form input:focus-visible {
   outline: 2px solid #82718c;

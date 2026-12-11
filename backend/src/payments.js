@@ -5,6 +5,7 @@ import {
   timingSafeEqual,
 } from "node:crypto";
 import { guard } from "./auth.js";
+import { normalizeDelivery } from "./addresses.js";
 import { one } from "./db.js";
 import { field, integer, requireValue } from "./http.js";
 import { checkoutCurrencies, unitAmount } from "../../shared/pricing.mjs";
@@ -210,29 +211,7 @@ export function paymentRoutes(app, db, gateway) {
       400,
       "Enter a delivery address before checkout.",
     );
-    const delivery = {};
-    for (const [key, limit] of Object.entries({
-      name: 100,
-      phone: 30,
-      street: 200,
-      city: 100,
-      region: 100,
-      postalCode: 20,
-      country: 80,
-    }))
-      delivery[key] = field(address, key, limit);
-    requireValue(
-      /^[+\d\s().-]+$/.test(delivery.phone) &&
-        /^\d{7,15}$/.test(delivery.phone.replace(/\D/g, "")),
-      400,
-      "Enter a valid delivery phone number.",
-    );
-    if (delivery.country.toLowerCase() === "india")
-      requireValue(
-        /^[1-9]\d{5}$/.test(delivery.postalCode),
-        400,
-        "Enter a six-digit Indian PIN code.",
-      );
+    const delivery = normalizeDelivery(address);
     const attempt = await db.transaction(async (tx) => {
       await tx.query("SELECT id FROM users WHERE id=$1 FOR UPDATE", [user]);
       const items = (

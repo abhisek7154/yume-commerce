@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { X, Heart, Plus, ShoppingBag, Minus, Trash2 } from "lucide-react";
-import { imageSource, money } from "./api.js";
+import { api, imageSource, money } from "./api.js";
 import { cartAmount, unitAmount } from "../../shared/pricing.mjs";
 
 export function Brand() {
@@ -267,7 +267,7 @@ export function Bag({
           className="primary full"
           data-feedback="checkout"
           disabled={
-            working || (paymentMode === "unavailable" && !retry && !guest)
+            working || (!guest && paymentMode !== "demo")
           }
           type={user && !retry ? "submit" : "button"}
           form={user && !retry ? "delivery-form" : undefined}
@@ -281,22 +281,14 @@ export function Bag({
                 ? "Retry payment verification"
                 : paymentMode === "demo"
                   ? "Continue to demo payment"
-                  : paymentMode === "unavailable"
-                    ? "Checkout unavailable"
-                    : paymentMode === "stripe-test"
-                      ? "Continue to Stripe test checkout"
-                      : "Checkout"}
+                  : paymentMode !== "demo"
+                    ? "Checkout paused for safety"
+                    : "Continue to demo payment"}
         </button>
         <small>
           {paymentMode === "demo"
             ? "Demo checkout — no payment will be collected."
-            : paymentMode === "stripe-test"
-              ? "Stripe test mode — use test card details only; no real charge."
-              : paymentMode === "live"
-                ? "Secure checkout powered by Razorpay."
-                : paymentMode === "test"
-                  ? "Test checkout powered by Razorpay."
-                  : "Checkout is being configured."}
+            : "Checkout is paused because this storefront is not reporting demo-only payment mode."}
         </small>
       </aside>
     </div>
@@ -304,19 +296,36 @@ export function Bag({
 }
 
 function DeliveryForm({ user, checkout, working }) {
-  const key = "yume.delivery." + user.id;
-  const [delivery, setDelivery] = useState(() => {
-    try {
-      return (
-        JSON.parse(sessionStorage.getItem(key)) || {
-          name: user.name,
-          country: "India",
+  const [delivery, setDelivery] = useState({ name: user.name, country: "India" });
+  const [addresses, setAddresses] = useState([]);
+  const [addressId, setAddressId] = useState("");
+  const [label, setLabel] = useState("Home");
+  const [remember, setRemember] = useState(true);
+  const [loadingAddresses, setLoadingAddresses] = useState(true);
+  const [addressError, setAddressError] = useState("");
+  useEffect(() => {
+    let active = true;
+    api("/addresses")
+      .then((saved) => {
+        if (!active) return;
+        setAddresses(saved);
+        const preferred = saved.find((address) => address.isDefault);
+        if (preferred) {
+          setDelivery(preferred);
+          setAddressId(preferred.id);
+          setLabel(preferred.label);
         }
-      );
-    } catch {
-      return { name: user.name, country: "India" };
-    }
-  });
+      })
+      .catch((error) => {
+        if (active) setAddressError(error.message);
+      })
+      .finally(() => {
+        if (active) setLoadingAddresses(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [user.id]);
   const fields = [
     ["name", "Recipient name", "name", 100],
     ["phone", "Contact number", "tel", 30],
@@ -332,10 +341,37 @@ function DeliveryForm({ user, checkout, working }) {
       className="form delivery-form"
       onSubmit={(e) => {
         e.preventDefault();
-        checkout(delivery);
+        checkout(delivery, { saveAddress: remember, addressId, label });
       }}
     >
       <h2>Delivery address</h2>
+      {loadingAddresses && <p role="status">Loading saved addresses…</p>}
+      {addressError && <p className="error" role="alert">{addressError}</p>}
+      <label>
+        Saved address
+        <select
+          aria-label="Saved delivery address"
+          value={addressId}
+          disabled={working || loadingAddresses}
+          onChange={(event) => {
+            const selected = addresses.find(
+              (address) => address.id === event.target.value,
+            );
+            setAddressId(selected?.id || "");
+            setDelivery(
+              selected || { name: user.name, country: "India" },
+            );
+            setLabel(selected?.label || "Home");
+          }}
+        >
+          <option value="">Enter a new address</option>
+          {addresses.map((address) => (
+            <option key={address.id} value={address.id}>
+              {address.label} — {address.street}, {address.city}
+            </option>
+          ))}
+        </select>
+      </label>
       <div className="delivery-fields">
         {fields.map(([id, label, autoComplete, maxLength]) => (
           <label
@@ -349,7 +385,7 @@ function DeliveryForm({ user, checkout, working }) {
               autoComplete={autoComplete}
               type={id === "phone" ? "tel" : "text"}
               maxLength={maxLength}
-              disabled={working}
+              disabled={working || loadingAddresses}
               value={delivery[id] || ""}
               pattern={
                 id === "postalCode" &&
@@ -363,17 +399,37 @@ function DeliveryForm({ user, checkout, working }) {
                   ? "Enter a six-digit Indian PIN code"
                   : undefined
               }
-              onChange={(e) => {
-                const next = { ...delivery, [id]: e.target.value };
-                setDelivery(next);
-                try {
-                  sessionStorage.setItem(key, JSON.stringify(next));
-                } catch {}
-              }}
+              onChange={(e) =>
+                setDelivery((current) => ({
+                  ...current,
+                  [id]: e.target.value,
+                }))
+              }
             />
           </label>
         ))}
       </div>
+      <label className="remember-address">
+        <input
+          type="checkbox"
+          checked={remember}
+          disabled={working}
+          onChange={(event) => setRemember(event.target.checked)}
+        />
+        Save this address to my account for next time
+      </label>
+      {remember && (
+        <label>
+          Address label
+          <input
+            required
+            maxLength={60}
+            value={label}
+            disabled={working}
+            onChange={(event) => setLabel(event.target.value)}
+          />
+        </label>
+      )}
     </form>
   );
 }

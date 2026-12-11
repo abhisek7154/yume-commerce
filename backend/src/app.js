@@ -2,6 +2,7 @@ import express from "express";
 import cors from "cors";
 import helmet from "helmet";
 import { authRoutes } from "./auth.js";
+import { addressRoutes } from "./addresses.js";
 import { catalogRoutes } from "./catalog.js";
 import { bagRoutes } from "./bag.js";
 import { orderRoutes } from "./orders.js";
@@ -31,6 +32,7 @@ export function createApp(db, settings) {
     }),
   );
   authRoutes(app, db, settings);
+  addressRoutes(app, db);
   catalogRoutes(app, db, settings);
   bagRoutes(app, db);
   paymentRoutes(app, db, gateway);

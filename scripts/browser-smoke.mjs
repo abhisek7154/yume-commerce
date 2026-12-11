@@ -268,6 +268,22 @@ try {
   await page.reload();
   await page.getByRole("button", { name: "Shopping bag, 2 items" }).waitFor();
   await page.reload();
+  await page.route("**/api/settings", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ demoAccounts: true, paymentMode: "stripe-test" }),
+    }),
+  );
+  await page.reload();
+  const pausedCheckout = page.getByRole("button", {
+    name: "Checkout paused for safety",
+    exact: true,
+  });
+  await pausedCheckout.waitFor();
+  assert.equal(await pausedCheckout.isDisabled(), true);
+  await page.unroute("**/api/settings");
+  await page.reload();
   await page
     .getByRole("button", { name: "Continue to demo payment", exact: true })
     .waitFor();
@@ -296,6 +312,17 @@ try {
   await page.getByText("Demo order · no charge · Card").waitFor();
   await page.getByText("Delivery details", { exact: true }).click();
   await page.getByText("12 Sample Street", { exact: false }).waitFor();
+  await page.getByRole("button", { name: "Shop all", exact: true }).click();
+  await page
+    .getByRole("button", { name: "View Halo Paper Pendant", exact: true })
+    .click();
+  await page.getByRole("button", { name: "Add to bag", exact: true }).click();
+  await page.getByRole("button", { name: "Shopping bag, 1 items" }).click();
+  await page.getByLabel("Saved delivery address").waitFor();
+  assert.equal(
+    await page.getByLabel("Street address and apartment").inputValue(),
+    "12 Sample Street",
+  );
   await page.getByRole("button", { name: "Your account", exact: true }).click();
   await page.getByRole("button", { name: "Sign out", exact: true }).click();
   await page
@@ -366,7 +393,7 @@ try {
   await page.getByText("buyer@yume.example").waitFor();
   assert.deepEqual(errors, []);
   console.log(
-    "Desktop, mobile, artwork autoplay and pause controls, reduced motion, filters, guest bag, wishlist, demo checkout, and painting upload in the admin studio passed.",
+    "Desktop, mobile, artwork autoplay and pause controls, reduced motion, filters, guest bag, wishlist, demo-only checkout safety, saved addresses, and painting upload in the admin studio passed.",
   );
 } finally {
   await browser?.close();

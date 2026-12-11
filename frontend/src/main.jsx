@@ -320,7 +320,6 @@ function App() {
       }
     }
     sessionStorage.removeItem("yume.token");
-    sessionStorage.removeItem("yume.delivery." + user.id);
     setUser(null);
     setBag({ ...emptyBag, cart: readGuestCart().items });
     setPaymentError("");
@@ -339,7 +338,6 @@ function App() {
       },
     );
     sessionStorage.removeItem(pendingKey);
-    sessionStorage.removeItem("yume.delivery." + user.id);
     setBag(await api("/bag"));
     setPaymentError("");
     go("orders");
@@ -379,7 +377,10 @@ function App() {
         setWorking(false);
       });
   }, [ready, user]);
-  async function checkout(delivery) {
+  async function checkout(
+    delivery,
+    { saveAddress = false, addressId = "", label = "Home" } = {},
+  ) {
     if (lock.current) return;
     lock.current = true;
     setWorking(true);
@@ -394,6 +395,12 @@ function App() {
         await verify(JSON.parse(cached));
         release();
         return;
+      }
+      if (saveAddress) {
+        await api(addressId ? "/addresses/" + addressId : "/addresses", {
+          method: addressId ? "PUT" : "POST",
+          body: { ...delivery, label, isDefault: true },
+        });
       }
       const order = await api("/checkout", {
         method: "POST",
@@ -485,7 +492,6 @@ function App() {
         return;
       }
       setDemoPayment(null);
-      sessionStorage.removeItem("yume.delivery." + user.id);
       setBag(await api("/bag"));
       go("orders");
       notify(

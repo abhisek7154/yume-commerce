@@ -7,6 +7,25 @@ CREATE TABLE IF NOT EXISTS sessions (
   digest text PRIMARY KEY, user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   expires_at timestamptz NOT NULL
 );
+CREATE TABLE IF NOT EXISTS addresses (
+  id uuid PRIMARY KEY,
+  user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  label text NOT NULL,
+  name text NOT NULL,
+  phone text NOT NULL,
+  street text NOT NULL,
+  city text NOT NULL,
+  region text NOT NULL,
+  postal_code text NOT NULL,
+  country text NOT NULL,
+  is_default boolean NOT NULL DEFAULT false,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS addresses_user_default
+  ON addresses(user_id,is_default,updated_at DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS addresses_one_default_per_user
+  ON addresses(user_id) WHERE is_default;
 CREATE TABLE IF NOT EXISTS products (
   id uuid PRIMARY KEY, owner_id uuid NOT NULL REFERENCES users(id),
   name text NOT NULL, category text NOT NULL, description text NOT NULL, material text NOT NULL,
