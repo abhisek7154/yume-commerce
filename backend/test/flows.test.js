@@ -1,11 +1,11 @@
 import { after, before, test } from "node:test";
 import { readFile } from "node:fs/promises";
 import assert from "node:assert/strict";
-import { createHash, createHmac, randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { openDatabase, one } from "../src/db.js";
 import { seed } from "../src/seed.js";
 import { createApp } from "../src/app.js";
-import { razorpay } from "../src/payments.js";
+import { paymentMode, razorpay } from "../src/payments.js";
 
 const settings = {
   demo: true,
@@ -14,6 +14,9 @@ const settings = {
   cloud: "fixture",
   cloudKey: "example",
   cloudSecret: "unit-test-only",
+  paymentProvider: "razorpay",
+  enableRealPayments: true,
+  demoPayments: false,
 };
 const delivery = {
   name: "Test Buyer",
@@ -23,27 +26,6 @@ const delivery = {
   region: "Test State",
   postalCode: "110001",
   country: "India",
-};
-const gateway = {
-  key: "rzp_test_fixture",
-  secret: "offline-fixture",
-  status: "captured",
-  orders: new Map(),
-  async create(amount) {
-    const id = "order_" + randomUUID().replaceAll("-", "");
-    this.orders.set(id, amount);
-    return { id, amount, currency: "INR" };
-  },
-  async payment(id) {
-    const order = "order_" + id.slice(4);
-    return {
-      id,
-      order_id: order,
-      amount: this.orders.get(order),
-      currency: "INR",
-      status: this.status,
-    };
-  },
 };
 let db, server, base, buyer, sales, admin, catalog;
 async function request(
@@ -71,7 +53,7 @@ async function login(role) {
 before(async () => {
   db = await openDatabase(settings);
   await seed(db, settings);
-  server = createApp(db, settings, gateway).listen(0, "127.0.0.1");
+  server = createApp(db, settings).listen(0, "127.0.0.1");
   await new Promise((resolve) => server.once("listening", resolve));
   base = "http://127.0.0.1:" + server.address().port + "/api";
   [buyer, sales, admin] = await Promise.all(
@@ -83,6 +65,29 @@ after(async () => {
   await new Promise((resolve) => server.close(resolve));
   await db.close();
 });
+test("Demo payments stay enabled even when provider credentials and flags are set", () => {
+  assert.equal(
+    paymentMode({
+      stripeSecretKey: "sk_test_fixture",
+      razorKey: "rzp_live_fixture",
+      razorSecret: "private-fixture-secret",
+      paymentProvider: "razorpay",
+      enableRealPayments: true,
+      demoPayments: false,
+    }),
+    "demo",
+  );
+  assert.equal(
+    paymentMode({
+      paymentProvider: "stripe",
+      stripeSecretKey: "sk_test_fixture",
+      enableRealPayments: true,
+      demoPayments: false,
+    }),
+    "demo",
+  );
+});
+
 test("Catalog combines keyword, category and inclusive price filters", async () => {
   assert.equal(catalog.length, 9);
   const { products } = await request(
@@ -337,7 +342,7 @@ test("A guest bag merges into the account once and uses current catalog prices",
     body: { quantity: 0 },
   });
 });
-test("Verified capture creates one order, preserves cart additions, scopes seller revenue and updates fulfillment", async () => {
+test("Demo capture creates one order, preserves cart additions, scopes seller revenue and updates fulfillment", async () => {
   const owned = catalog.find((p) => p.owner_id === sales.user.id),
     other = catalog.find((p) => p.owner_id !== sales.user.id);
   const set = (p, quantity) =>
@@ -365,12 +370,13 @@ test("Verified capture creates one order, preserves cart additions, scopes selle
     body: { delivery: { ...delivery, postalCode: "bad" } },
     status: 400,
   });
-  const order = await request("/checkout", {
+  const checkout = await request("/checkout", {
     method: "POST",
     token: buyer.token,
     body: { amount: 1, delivery },
   });
-  assert.equal(order.amount, 2 * owned.price + other.price);
+  assert.equal(checkout.amount, 2 * owned.price + other.price);
+  assert.equal(checkout.demo, true);
   assert.equal(
     (
       await request("/checkout", {
@@ -379,40 +385,25 @@ test("Verified capture creates one order, preserves cart additions, scopes selle
         body: { delivery },
       })
     ).order_id,
-    order.order_id,
+    checkout.order_id,
   );
-  const payment = "pay_" + order.order_id.slice(6);
-  const signature = createHmac("sha256", gateway.secret)
-    .update(order.order_id + "|" + payment)
-    .digest("hex");
-  const body = {
-    razorpay_order_id: order.order_id,
-    razorpay_payment_id: payment,
-    razorpay_signature: signature,
-  };
-  const verify = (token, payload, status = 200) =>
-    request("/checkout/verify", {
-      method: "POST",
-      token,
-      body: payload,
-      status,
-    });
-  await verify(sales.token, body, 404);
-  await verify(
-    buyer.token,
-    { ...body, razorpay_signature: "0".repeat(64) },
-    400,
-  );
-  gateway.status = "authorized";
-  await verify(buyer.token, body, 409);
-  assert.equal((await request("/orders", { token: buyer.token })).length, 0);
   await set(owned, 3);
-  gateway.status = "captured";
-  const receipts = await Promise.all([
-    verify(buyer.token, body),
-    verify(buyer.token, body),
-  ]);
+  const idempotencyKey = randomUUID();
+  const complete = () =>
+    request("/checkout/demo/complete", {
+      method: "POST",
+      token: buyer.token,
+      body: {
+        order_id: checkout.order_id,
+        method: "card",
+        scenario: "success",
+        idempotencyKey,
+      },
+    });
+  const receipts = await Promise.all([complete(), complete()]);
   assert.equal(receipts[0].id, receipts[1].id);
+  assert.equal(receipts[0].demo, true);
+  assert.equal(receipts[0].status, "succeeded");
   const remaining = (await request("/bag", { token: buyer.token })).cart;
   assert.deepEqual(
     remaining.map((i) => [i.id, i.quantity]),
@@ -427,7 +418,7 @@ test("Verified capture creates one order, preserves cart additions, scopes selle
   );
   const stats = await request("/admin/stats", { token: admin.token });
   assert.equal(stats.orders, 1);
-  assert.equal(stats.sales, order.amount);
+  assert.equal(stats.sales, checkout.amount);
   await request("/orders/" + receipts[0].id, {
     token: admin.token,
     method: "PATCH",
@@ -517,7 +508,7 @@ test("Private startup disables demo access and reconciles exactly one administra
     );
     assert.equal(accounts.length, 4);
 
-    privateServer = createApp(privateDb, privateSettings, gateway).listen(
+    privateServer = createApp(privateDb, privateSettings).listen(
       0,
       "127.0.0.1",
     );
@@ -564,7 +555,10 @@ test("Demo checkout creates a no-charge order once and clears only purchased car
     demoServer = createApp(demoDb, demoSettings).listen(0, "127.0.0.1");
     await new Promise((resolve) => demoServer.once("listening", resolve));
     const demoBase = "http://127.0.0.1:" + demoServer.address().port + "/api";
-    const call = async (path, { token, method = "GET", body } = {}) => {
+    const call = async (
+      path,
+      { token, method = "GET", body, status = 200 } = {},
+    ) => {
       const response = await fetch(demoBase + path, {
         method,
         headers: {
@@ -574,7 +568,7 @@ test("Demo checkout creates a no-charge order once and clears only purchased car
         body: body === undefined ? undefined : JSON.stringify(body),
       });
       const data = response.status === 204 ? null : await response.json();
-      assert.equal(response.status, 200, JSON.stringify(data));
+      assert.equal(response.status, status, JSON.stringify(data));
       return data;
     };
     assert.equal((await call("/settings")).paymentMode, "demo");
@@ -602,264 +596,200 @@ test("Demo checkout creates a no-charge order once and clears only purchased car
       body: { delivery },
     });
     assert.equal(reused.order_id, checkout.order_id);
+    const retryKey = randomUUID();
+    const scenarios = [
+      ["failure", "upi", "failed"],
+      ["pending", "wallet", "pending"],
+      ["cancelled", "cod", "cancelled"],
+      ["timeout", "netbanking", "timed_out"],
+    ];
+    let firstFailure;
+    for (const [scenario, method, status] of scenarios) {
+      const body = {
+        order_id: checkout.order_id,
+        method,
+        scenario,
+        idempotencyKey: scenario === "failure" ? retryKey : randomUUID(),
+      };
+      const result = await call("/checkout/demo/complete", {
+        token: session.token,
+        method: "POST",
+        body,
+      });
+      assert.equal(result.demo, true);
+      assert.equal(result.status, status);
+      assert.match(result.transactionId, /^YUME-DEMO-TXN-[A-F0-9]{8}$/);
+      if (scenario === "failure") firstFailure = result;
+    }
+    const repeatedFailure = await call("/checkout/demo/complete", {
+      token: session.token,
+      method: "POST",
+      body: {
+        order_id: checkout.order_id,
+        method: "upi",
+        scenario: "success",
+        idempotencyKey: retryKey,
+      },
+    });
+    assert.equal(repeatedFailure.status, "failed");
+    assert.equal(repeatedFailure.transactionId, firstFailure.transactionId);
+    assert.equal((await call("/orders", { token: session.token })).length, 0);
+    const successKey = randomUUID();
     const completed = await call("/checkout/demo/complete", {
       token: session.token,
       method: "POST",
-      body: { order_id: checkout.order_id, method: "card" },
+      body: {
+        order_id: checkout.order_id,
+        method: "card",
+        scenario: "success",
+        idempotencyKey: successKey,
+      },
     });
     const repeated = await call("/checkout/demo/complete", {
       token: session.token,
       method: "POST",
-      body: { order_id: checkout.order_id },
+      body: {
+        order_id: checkout.order_id,
+        method: "card",
+        scenario: "success",
+        idempotencyKey: successKey,
+      },
     });
+    const anotherSuccess = await call("/checkout/demo/complete", {
+      token: session.token,
+      method: "POST",
+      body: {
+        order_id: checkout.order_id,
+        method: "cod",
+        scenario: "success",
+        idempotencyKey: randomUUID(),
+      },
+    });
+    assert.equal(completed.status, "succeeded");
     assert.equal(completed.demo, true);
+    assert.match(completed.transactionId, /^YUME-DEMO-TXN-[A-F0-9]{8}$/);
     assert.equal(repeated.id, completed.id);
+    assert.equal(repeated.transactionId, completed.transactionId);
+    assert.equal(anotherSuccess.id, completed.id);
+    assert.equal(
+      (await one(demoDb, "SELECT count(*)::int AS value FROM payments")).value,
+      1,
+    );
+    assert.equal(
+      (await one(
+        demoDb,
+        "SELECT count(*)::int AS value FROM payment_attempts",
+      )).value,
+      5,
+    );
+    assert.equal(
+      (await one(
+        demoDb,
+        "SELECT count(*)::int AS value FROM payment_events",
+      )).value,
+      5,
+    );
     const orders = await call("/orders", { token: session.token });
     assert.equal(orders.length, 1);
     assert.equal(orders[0].payment_mode, "demo");
     assert.equal(orders[0].demo_method, "card");
     assert.deepEqual((await call("/bag", { token: session.token })).cart, []);
+    const [buyerPayment] = await call("/payments", { token: session.token });
+    assert.equal(buyerPayment.status, "succeeded");
+    assert.equal(buyerPayment.attempts.length, 5);
+    const adminSession = await call("/auth/login", {
+      method: "POST",
+      body: { email: "admin@yume.example", password: "YumeDemo24!" },
+    });
+    const denied = await fetch(demoBase + "/admin/payments", {
+      headers: { Authorization: "Bearer " + session.token },
+    });
+    assert.equal(denied.status, 403);
+    const [adminPayment] = await call("/admin/payments", {
+      token: adminSession.token,
+    });
+    assert.equal(adminPayment.id, buyerPayment.id);
+    const refundKey = randomUUID();
+    const partialAmount = Math.floor(buyerPayment.amount / 2);
+    const firstRefund = await call(
+      "/admin/payments/" + buyerPayment.id + "/refunds",
+      {
+        token: adminSession.token,
+        method: "POST",
+        status: 201,
+        body: {
+          amount: partialAmount,
+          reason: "Demo refund test",
+          idempotencyKey: refundKey,
+        },
+      },
+    );
+    const repeatedRefund = await call(
+      "/admin/payments/" + buyerPayment.id + "/refunds",
+      {
+        token: adminSession.token,
+        method: "POST",
+        status: 201,
+        body: {
+          amount: partialAmount,
+          reason: "Demo refund test",
+          idempotencyKey: refundKey,
+        },
+      },
+    );
+    assert.equal(firstRefund.simulated, true);
+    assert.equal(firstRefund.status, "completed");
+    assert.equal(firstRefund.id, repeatedRefund.id);
+    assert.match(firstRefund.provider_refund_id, /^YUME-DEMO-REF-[A-F0-9]{8}$/);
+    const finalRefund = await call(
+      "/admin/payments/" + buyerPayment.id + "/refunds",
+      {
+        token: adminSession.token,
+        method: "POST",
+        status: 201,
+        body: { reason: "Complete demo refund", idempotencyKey: randomUUID() },
+      },
+    );
+    assert.equal(finalRefund.amount, buyerPayment.amount - partialAmount);
+    const afterRefund = await call("/admin/payments", {
+      token: adminSession.token,
+    });
+    assert.equal(afterRefund[0].status, "refunded");
+    assert.equal(afterRefund[0].refunds.length, 2);
+    await call("/admin/payments/" + buyerPayment.id + "/refunds", {
+      token: adminSession.token,
+      method: "POST",
+      status: 409,
+      body: { reason: "Too much", idempotencyKey: randomUUID() },
+    });
   } finally {
     if (demoServer) await new Promise((resolve) => demoServer.close(resolve));
     await demoDb.close();
   }
 });
 
-test("Stripe test checkout verifies the paid hosted session and completes once", async () => {
-  const stripeSettings = {
-    ...settings,
-    localData: "memory://",
-    demoPayments: false,
-  };
-  const stripeDb = await openDatabase(stripeSettings);
-  const sessions = new Map();
-  const stripeGateway = {
-    mode: "stripe-test",
-    async create(amount, attemptId, items, userId, currency) {
-      const session = {
-        id: "cs_test_" + randomUUID().replaceAll("-", ""),
-        url: "https://checkout.stripe.com/c/pay/test",
-        amount_total: amount,
-        currency: currency.toLowerCase(),
-        status: "open",
-        payment_status: "unpaid",
-        mode: "payment",
-        client_reference_id: attemptId,
-        metadata: { attempt_id: attemptId, user_id: userId },
-        payment_intent: null,
-        items,
-      };
-      sessions.set(session.id, session);
-      return session;
-    },
-    async stripeSession(id) {
-      return sessions.get(id);
-    },
-  };
-  let stripeServer;
-  try {
-    await seed(stripeDb, stripeSettings);
-    stripeServer = createApp(stripeDb, stripeSettings, stripeGateway).listen(
-      0,
-      "127.0.0.1",
-    );
-    await new Promise((resolve) => stripeServer.once("listening", resolve));
-    const stripeBase =
-      "http://127.0.0.1:" + stripeServer.address().port + "/api";
-    const call = async (
-      path,
-      { token, method = "GET", body, status = 200 } = {},
-    ) => {
-      const response = await fetch(stripeBase + path, {
-        method,
-        headers: {
-          "Content-Type": "application/json",
-          ...(token ? { Authorization: "Bearer " + token } : {}),
-        },
-        body: body === undefined ? undefined : JSON.stringify(body),
-      });
-      const data = await response.json();
-      assert.equal(response.status, status, JSON.stringify(data));
-      return data;
-    };
-    assert.equal((await call("/settings")).paymentMode, "stripe-test");
-    const session = await call("/auth/login", {
-      method: "POST",
-      body: { email: "buyer@yume.example", password: "YumeDemo24!" },
-    });
-    const seller = await call("/auth/login", {
-      method: "POST",
-      body: { email: "sales@yume.example", password: "YumeDemo24!" },
-    });
-    const product = (await call("/catalog")).products[0];
-    await call("/bag/cart/" + product.id, {
-      token: session.token,
-      method: "PUT",
-      body: { quantity: 2 },
-    });
-    const checkout = await call("/checkout", {
-      token: session.token,
-      method: "POST",
-      body: { delivery, currency: "USD" },
-    });
-    assert.equal(checkout.currency, "USD");
-    assert.equal(checkout.stripe, true);
-    assert.equal(checkout.paid, false);
-    assert.equal(checkout.amount, Math.round(product.price * 0.010778) * 2);
-    assert.equal(
-      checkout.checkout_url,
-      "https://checkout.stripe.com/c/pay/test",
-    );
-    const reused = await call("/checkout", {
-      token: session.token,
-      method: "POST",
-      body: { delivery },
-    });
-    assert.notEqual(reused.session_id, checkout.session_id);
-    const sameCurrency = await call("/checkout", {
-      token: session.token,
-      method: "POST",
-      body: { delivery, currency: "USD" },
-    });
-    assert.equal(sameCurrency.session_id, checkout.session_id);
-    await call("/checkout/stripe/verify", {
-      token: seller.token,
-      method: "POST",
-      body: { session_id: checkout.session_id },
-      status: 404,
-    });
-    await call("/checkout/stripe/verify", {
-      token: session.token,
-      method: "POST",
-      body: { session_id: checkout.session_id },
-      status: 409,
-    });
-    Object.assign(sessions.get(checkout.session_id), {
-      status: "complete",
-      payment_status: "paid",
-      payment_intent: "pi_test_" + randomUUID().replaceAll("-", ""),
-    });
-    sessions.get(checkout.session_id).currency = "eur";
-    await call("/checkout/stripe/verify", {
-      token: session.token,
-      method: "POST",
-      body: { session_id: checkout.session_id },
-      status: 409,
-    });
-    sessions.get(checkout.session_id).currency = "usd";
-    const receipts = await Promise.all([
-      call("/checkout/stripe/verify", {
-        token: session.token,
-        method: "POST",
-        body: { session_id: checkout.session_id },
-      }),
-      call("/checkout/stripe/verify", {
-        token: session.token,
-        method: "POST",
-        body: { session_id: checkout.session_id },
-      }),
-    ]);
-    assert.equal(receipts[0].id, receipts[1].id);
-    const history = await call("/orders", { token: session.token });
-    assert.equal(history.length, 1);
-    assert.equal(history[0].currency, "USD");
-    assert.equal(history[0].total, checkout.amount);
-    assert.deepEqual((await call("/bag", { token: session.token })).cart, []);
-  } finally {
-    if (stripeServer)
-      await new Promise((resolve) => stripeServer.close(resolve));
-    await stripeDb.close();
-  }
-});
-
-test("Stripe gateway creates a server-priced Checkout Session with its secret key", async () => {
-  const originalFetch = globalThis.fetch;
-  const requests = [];
-  const session = {
-    id: "cs_test_fixture",
-    url: "https://checkout.stripe.com/c/pay/fixture",
-    amount_total: 2500,
-    currency: "inr",
-    mode: "payment",
-  };
-  globalThis.fetch = async (url, options) => {
-    requests.push({ url, options });
-    return new Response(JSON.stringify(session), {
-      status: 200,
-      headers: { "Content-Type": "application/json" },
-    });
-  };
-  try {
-    const stripe = razorpay({
-      stripeSecretKey: "sk_test_fixture",
-      origin: "https://shop.example",
-    });
-    assert.equal(stripe.mode, "stripe-test");
-    await stripe.create(
-      2500,
-      "attempt-fixture",
-      [{ name: "Test lamp", price: 2500, quantity: 1 }],
-      "user-fixture",
-    );
-    await stripe.stripeSession(session.id);
-    assert.equal(requests.length, 2);
-    assert.equal(
-      requests[0].url,
-      "https://api.stripe.com/v1/checkout/sessions",
-    );
-    assert.equal(
-      requests[0].options.headers.Authorization,
-      "Bearer sk_test_fixture",
-    );
-    const form = new URLSearchParams(requests[0].options.body);
-    assert.equal(form.get("mode"), "payment");
-    assert.equal(form.get("line_items[0][price_data][currency]"), "inr");
-    assert.equal(form.get("line_items[0][price_data][unit_amount]"), "2500");
-    assert.equal(form.get("line_items[0][quantity]"), "1");
-    assert.equal(form.get("metadata[attempt_id]"), "attempt-fixture");
-    assert.match(form.get("success_url"), /session_id=\{CHECKOUT_SESSION_ID\}/);
-    assert.equal(
-      requests[1].url,
-      "https://api.stripe.com/v1/checkout/sessions/cs_test_fixture",
-    );
-  } finally {
-    globalThis.fetch = originalFetch;
-  }
-});
-
-test("Razorpay gateway accepts test and live key IDs but rejects unknown key types", async () => {
+test("Provider gateways stay disabled even when credentials are configured", async () => {
   const originalFetch = globalThis.fetch;
   const calls = [];
-  globalThis.fetch = async (url, options) => {
-    calls.push({ url, options });
-    return {
-      ok: true,
-      json: async () => ({ id: "order_fixture", amount: 100, currency: "INR" }),
-    };
+  globalThis.fetch = async (...args) => {
+    calls.push(args);
+    throw new Error("Payment providers must not be contacted.");
   };
   try {
-    for (const prefix of ["rzp_test_", "rzp_live_"]) {
-      const gateway = razorpay({
-        razorKey: prefix + "fixture",
-        razorSecret: "private-fixture-secret",
-      });
-      await gateway.create(100, "receipt");
-      assert.equal(calls.at(-1).url, "https://api.razorpay.com/v1/orders");
-      assert.equal(
-        calls.at(-1).options.headers.Authorization,
-        "Basic " +
-          Buffer.from(prefix + "fixture:private-fixture-secret").toString(
-            "base64",
-          ),
-      );
-    }
+    const gateway = razorpay({
+      stripeSecretKey: "sk_test_fixture",
+      razorKey: "rzp_live_fixture",
+      razorSecret: "private-fixture-secret",
+      paymentProvider: "razorpay",
+      enableRealPayments: true,
+      demoPayments: false,
+    });
+    assert.equal(gateway.mode, "demo");
     await assert.rejects(
-      razorpay({
-        razorKey: "unknown_fixture",
-        razorSecret: "private-fixture-secret",
-      }).create(100, "receipt"),
+      gateway.create(100, "receipt"),
       { status: 503 },
     );
+    assert.deepEqual(calls, []);
   } finally {
     globalThis.fetch = originalFetch;
   }

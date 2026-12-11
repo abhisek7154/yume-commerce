@@ -35,7 +35,10 @@ CREATE TABLE IF NOT EXISTS order_items (
   PRIMARY KEY (order_id, product_id)
 );
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS payment_mode text CHECK (payment_mode IN ('demo','stripe-test','test','live','razorpay'));
-ALTER TABLE orders ADD COLUMN IF NOT EXISTS demo_method text CHECK (demo_method IN ('upi','card','netbanking'));
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS demo_method text;
+ALTER TABLE orders DROP CONSTRAINT IF EXISTS orders_demo_method_check;
+ALTER TABLE orders ADD CONSTRAINT orders_demo_method_check
+  CHECK (demo_method IN ('upi','card','netbanking','wallet','cod'));
 CREATE INDEX IF NOT EXISTS order_items_owner ON order_items(owner_id);
 CREATE INDEX IF NOT EXISTS orders_buyer ON orders(user_id);
 CREATE TABLE IF NOT EXISTS installation (key text PRIMARY KEY);
@@ -56,3 +59,56 @@ ALTER TABLE checkout_attempts ADD COLUMN IF NOT EXISTS currency text NOT NULL DE
 ALTER TABLE checkout_attempts ADD COLUMN IF NOT EXISTS charge_amount integer;
 ALTER TABLE order_items ADD COLUMN IF NOT EXISTS charge_price integer;
 ALTER TABLE products ADD COLUMN IF NOT EXISTS gallery jsonb NOT NULL DEFAULT '[]';
+CREATE TABLE IF NOT EXISTS payments (
+  id uuid PRIMARY KEY,
+  checkout_attempt_id uuid NOT NULL UNIQUE REFERENCES checkout_attempts(id),
+  order_id uuid UNIQUE REFERENCES orders(id),
+  user_id uuid NOT NULL REFERENCES users(id),
+  provider text NOT NULL CHECK (provider IN ('demo','stripe','razorpay','upi')),
+  mode text NOT NULL CHECK (mode IN ('demo','test','live')),
+  method text NOT NULL CHECK (method IN ('upi','card','netbanking','wallet','cod')),
+  currency text NOT NULL,
+  amount integer NOT NULL CHECK (amount > 0),
+  status text NOT NULL CHECK (status IN ('pending','succeeded','failed','cancelled','timed_out','partially_refunded','refunded')),
+  idempotency_key text NOT NULL UNIQUE,
+  transaction_id text UNIQUE,
+  failure_reason text NOT NULL DEFAULT '',
+  created_at timestamptz NOT NULL DEFAULT now(),
+  verified_at timestamptz
+);
+CREATE TABLE IF NOT EXISTS payment_attempts (
+  id uuid PRIMARY KEY,
+  payment_id uuid NOT NULL REFERENCES payments(id),
+  attempt_number integer NOT NULL CHECK (attempt_number > 0),
+  method text NOT NULL CHECK (method IN ('upi','card','netbanking','wallet','cod')),
+  status text NOT NULL CHECK (status IN ('pending','succeeded','failed','cancelled','timed_out')),
+  idempotency_key text NOT NULL UNIQUE,
+  provider_reference text NOT NULL UNIQUE,
+  error_details text NOT NULL DEFAULT '',
+  created_at timestamptz NOT NULL DEFAULT now(),
+  completed_at timestamptz,
+  UNIQUE (payment_id, attempt_number)
+);
+CREATE TABLE IF NOT EXISTS payment_events (
+  id uuid PRIMARY KEY,
+  payment_id uuid NOT NULL REFERENCES payments(id),
+  provider text NOT NULL,
+  provider_event_id text NOT NULL UNIQUE,
+  event_type text NOT NULL,
+  payload jsonb NOT NULL DEFAULT '{}'::jsonb,
+  processed_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS refunds (
+  id uuid PRIMARY KEY,
+  payment_id uuid NOT NULL REFERENCES payments(id),
+  amount integer NOT NULL CHECK (amount > 0),
+  reason text NOT NULL,
+  status text NOT NULL CHECK (status IN ('pending','completed','failed')),
+  idempotency_key text NOT NULL UNIQUE,
+  provider_refund_id text UNIQUE,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  completed_at timestamptz
+);
+CREATE INDEX IF NOT EXISTS payments_user_created ON payments(user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS payment_attempts_payment ON payment_attempts(payment_id, attempt_number DESC);
+CREATE INDEX IF NOT EXISTS refunds_payment ON refunds(payment_id, created_at DESC);

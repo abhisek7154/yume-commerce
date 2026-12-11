@@ -700,6 +700,96 @@ footer {
   background: #ede8f1;
   font-size: 0.9rem;
 }
+.demo-payment-note strong {
+  color: #493952;
+  letter-spacing: 0.025em;
+}
+.demo-qr {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  width: fit-content;
+  margin: 14px auto;
+  padding: 12px;
+  border: 1px solid var(--line);
+  background: white;
+  color: #4a3e53;
+  font-size: 0.68rem;
+  letter-spacing: 0.07em;
+}
+.demo-qr:after {
+  content: "DEMO";
+  position: absolute;
+  top: 44%;
+  left: 50%;
+  padding: 3px 6px;
+  transform: translate(-50%, -50%) rotate(-24deg);
+  background: #fffef0ed;
+  color: #705d82;
+  font-size: 1.15rem;
+  font-weight: 700;
+}
+.demo-qr-grid {
+  display: grid;
+  grid-template-columns: repeat(9, 11px);
+  gap: 2px;
+}
+.demo-qr-grid span {
+  width: 11px;
+  height: 11px;
+  background: #f2efe9;
+}
+.demo-qr-grid span.marked {
+  background: #29272a;
+}
+.demo-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  width: min(100%, 290px);
+  min-height: 118px;
+  margin: 14px auto;
+  padding: 16px;
+  background: #39343b;
+  color: #f7f5f0;
+  letter-spacing: 0.06em;
+}
+.demo-card small {
+  color: #e2dbe8;
+}
+.demo-card strong {
+  font-size: 0.77rem;
+}
+.demo-payment-preview {
+  padding: 10px 0;
+  color: var(--muted);
+  font-size: 0.86rem;
+}
+.demo-scenario {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 16px;
+  font-weight: 500;
+}
+.demo-scenario select {
+  min-height: 40px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  padding: 6px 9px;
+  background: #fffefb;
+}
+.demo-attempt-result {
+  display: grid;
+  gap: 4px;
+  margin: 12px 0;
+  padding: 10px 12px;
+  border-left: 2px solid var(--accent);
+  background: #f2efe9;
+}
+.demo-attempt-result small {
+  overflow-wrap: anywhere;
+}
 .demo-payment-total {
   display: flex;
   justify-content: space-between;
@@ -1022,6 +1112,53 @@ footer {
   border: 1px solid var(--line);
   border-radius: 4px;
   padding: 20px;
+}
+.payment-record {
+  margin-bottom: 16px;
+  padding: clamp(14px, 2vw, 22px);
+  border: 1px solid var(--line);
+  background: #fdfcf9;
+}
+.payment-record-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  align-items: flex-start;
+}
+.payment-record-head h3 {
+  margin: 4px 0;
+  font-size: 1.45rem;
+  overflow-wrap: anywhere;
+}
+.payment-record-total {
+  display: grid;
+  justify-items: end;
+  gap: 4px;
+}
+.payment-record > p {
+  margin: 12px 0;
+  color: var(--muted);
+}
+.payment-record details {
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+}
+.payment-record summary {
+  width: fit-content;
+  cursor: pointer;
+  font-weight: 500;
+}
+.payment-record ul {
+  display: grid;
+  gap: 7px;
+  padding-left: 20px;
+  overflow-wrap: anywhere;
+  font-size: 0.84rem;
+}
+.payment-refund {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
 }
 .order-head {
   margin-bottom: 10px;

@@ -267,50 +267,6 @@ try {
   await page.getByRole("button", { name: "Shopping bag, 2 items" }).waitFor();
   await page.reload();
   await page.getByRole("button", { name: "Shopping bag, 2 items" }).waitFor();
-  await page.route("**/api/settings", (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({ demoAccounts: true, paymentMode: "stripe-test" }),
-    }),
-  );
-  await page.route("**/api/checkout", (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({
-        stripe: true,
-        paid: false,
-        session_id: "cs_test_browser",
-        checkout_url:
-          origin + "/?checkout=success&session_id=cs_test_browser#/bag",
-      }),
-    }),
-  );
-  await page.route("**/api/checkout/stripe/verify", (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({ id: "browser-test-order", stripe: true }),
-    }),
-  );
-  await page.reload();
-  await page.getByRole("button", { name: "Shopping bag, 2 items" }).waitFor();
-  await fillDelivery();
-  await page
-    .getByRole("button", {
-      name: "Continue to Stripe test checkout",
-      exact: true,
-    })
-    .click();
-  await page
-    .locator(".toast")
-    .getByText(/Stripe test payment verified/i)
-    .waitFor();
-  await page.unroute("**/api/settings");
-  await page.unroute("**/api/checkout");
-  await page.unroute("**/api/checkout/stripe/verify");
-  await page.getByRole("button", { name: "Shopping bag, 2 items" }).click();
   await page.reload();
   await page
     .getByRole("button", { name: "Continue to demo payment", exact: true })
@@ -321,10 +277,17 @@ try {
     .click();
   await page.getByRole("dialog", { name: "Demo payment" }).waitFor();
   await page
-    .getByText(/no payment provider is connected.*no money will be charged/i)
+    .getByText(/DEMO PAYMENT.*No real money will be deducted/i)
     .waitFor();
   await page.getByLabel("Credit or debit card").check();
-  await page.getByRole("button", { name: /Pay .* \(demo\)/ }).click();
+  await page.getByLabel("Simulated outcome").selectOption("failure");
+  await page.getByRole("button", { name: "Simulate payment" }).click();
+  await page
+    .getByRole("dialog", { name: "Demo payment" })
+    .getByText("The simulated payment was declined.", { exact: true })
+    .waitFor();
+  await page.getByLabel("Simulated outcome").selectOption("success");
+  await page.getByRole("button", { name: "Simulate payment" }).click();
   await page
     .locator(".toast")
     .getByText(/no money was collected/i)
@@ -358,6 +321,17 @@ try {
     0,
   );
   await page.locator(".toast").waitFor({ state: "hidden" });
+  await page.getByRole("button", { name: "Payments", exact: true }).click();
+  await page.locator(".payment-record").first().waitFor();
+  await page.getByText("DEMO · No money collected").waitFor();
+  await page
+    .locator(".payment-refund")
+    .getByRole("button", { name: "Record simulated refund" })
+    .click();
+  await page
+    .getByText("Demo refund recorded. No money was returned.", { exact: true })
+    .waitFor();
+  await page.locator(".payment-record").getByText("refunded", { exact: true }).waitFor();
   await page.getByRole("button", { name: "Orders", exact: true }).click();
   await page.locator(".order").first().waitFor();
   await page
@@ -392,7 +366,7 @@ try {
   await page.getByText("buyer@yume.example").waitFor();
   assert.deepEqual(errors, []);
   console.log(
-    "Desktop, mobile, artwork autoplay and pause controls, reduced motion, filters, guest bag, wishlist, Stripe test return, demo checkout, and painting upload in the admin studio passed.",
+    "Desktop, mobile, artwork autoplay and pause controls, reduced motion, filters, guest bag, wishlist, demo checkout, and painting upload in the admin studio passed.",
   );
 } finally {
   await browser?.close();

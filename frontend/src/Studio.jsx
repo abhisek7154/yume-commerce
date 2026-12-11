@@ -6,8 +6,10 @@ import {
   Pencil,
   Trash2,
   UsersRound,
+  CreditCard,
 } from "lucide-react";
 import { api, imageSource, money, uploadImage } from "./api.js";
+import { prices } from "../../shared/pricing.mjs";
 import { categories } from "./Catalog.jsx";
 import { Empty, IconButton, Modal } from "./ui.jsx";
 
@@ -19,7 +21,13 @@ const paymentLabels = {
   live: "Paid with Razorpay",
   razorpay: "Razorpay payment",
 };
-const methodLabels = { upi: "UPI", card: "Card", netbanking: "Net banking" };
+const methodLabels = {
+  upi: "UPI",
+  card: "Card",
+  netbanking: "Net banking",
+  wallet: "Digital wallet",
+  cod: "Cash on delivery",
+};
 const stages = ["Processing", "Shipped", "Delivered"];
 const shortDate = (date) =>
   new Date(date).toLocaleDateString("en-IN", {
@@ -155,6 +163,110 @@ export function Orders({ rows, admin, update }) {
           )}
         </article>
       ))}
+    </div>
+  );
+}
+function Payments({ rows, busy, refund }) {
+  if (!rows.length)
+    return (
+      <Empty
+        icon={CreditCard}
+        title="No demo transactions yet"
+        detail="Simulated checkout attempts will appear here."
+      />
+    );
+  return (
+    <div className="payment-list">
+      {rows.map((payment) => {
+        const refunded = payment.refunds
+          .filter((item) => item.status === "completed")
+          .reduce((sum, item) => sum + item.amount, 0);
+        const remaining = payment.amount - refunded;
+        const digits = prices[payment.currency]?.digits ?? 2;
+        const scale = 10 ** digits;
+        return (
+          <article className="payment-record" key={payment.id}>
+            <div className="payment-record-head">
+              <div>
+                <small>DEMO · No money collected</small>
+                <h3>{payment.transaction_id || "Demo payment"}</h3>
+                <span>
+                  {payment.order_id
+                    ? "Order #" + payment.order_id.slice(0, 8).toUpperCase()
+                    : "No order created"}
+                </span>
+              </div>
+              <div className="payment-record-total">
+                <b>{money(payment.amount, payment.currency)}</b>
+                <small>{payment.status}</small>
+              </div>
+            </div>
+            <p>
+              {payment.method.toUpperCase()} ·{" "}
+              {new Date(payment.created_at).toLocaleString("en-IN")}
+            </p>
+            <details>
+              <summary>Attempts and simulated refunds</summary>
+              <ul>
+                {payment.attempts.map((attempt) => (
+                  <li key={attempt.reference}>
+                    Attempt {attempt.attemptNumber}: {attempt.status} ·{" "}
+                    {attempt.reference}
+                    {attempt.error && " · " + attempt.error}
+                  </li>
+                ))}
+                {payment.refunds.map((item) => (
+                  <li key={item.id}>
+                    Refund {money(item.amount, payment.currency)} ·{" "}
+                    {item.status} · {item.reference} · {item.reason}
+                  </li>
+                ))}
+              </ul>
+            </details>
+            {remaining > 0 &&
+              ["succeeded", "partially_refunded"].includes(payment.status) && (
+                <form
+                  className="form payment-refund"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    const form = new FormData(event.currentTarget);
+                    refund(payment, {
+                      amount: Math.round(
+                        Number(form.get("amount")) * scale,
+                      ),
+                      reason: form.get("reason"),
+                    });
+                  }}
+                >
+                  <label>
+                    Refund amount ({payment.currency})
+                    <input
+                      name="amount"
+                      type="number"
+                      min={1 / scale}
+                      max={remaining / scale}
+                      step={1 / scale}
+                      defaultValue={remaining / scale}
+                      required
+                    />
+                  </label>
+                  <label>
+                    Reason
+                    <input
+                      name="reason"
+                      maxLength={500}
+                      defaultValue="Demo refund requested"
+                      required
+                    />
+                  </label>
+                  <button className="secondary small" disabled={busy}>
+                    Record simulated refund
+                  </button>
+                </form>
+              )}
+          </article>
+        );
+      })}
     </div>
   );
 }
@@ -354,6 +466,7 @@ export function Studio({
       products: "/manage/products",
       orders: personal ? "/orders?view=mine" : "/orders",
       users: "/admin/users",
+      payments: "/admin/payments",
     }[tab];
     Promise.all([api(path), admin ? api("/admin/stats") : null])
       .then(([items, numbers]) => {
@@ -417,6 +530,7 @@ export function Studio({
             {[
               ["products", "Products", Boxes],
               ["orders", "Orders", ClipboardList],
+              ...(admin ? [["payments", "Payments", CreditCard]] : []),
               ...(admin ? [["users", "Accounts", UsersRound]] : []),
             ].map(([key, label, Icon]) => (
               <button
@@ -499,6 +613,21 @@ export function Studio({
             detail="Add your first piece to the collection."
           />
         )
+      ) : tab === "payments" ? (
+        <Payments
+          rows={rows}
+          busy={busy}
+          refund={(payment, body) =>
+            mutate(
+              "/admin/payments/" + payment.id + "/refunds",
+              {
+                method: "POST",
+                body: { ...body, idempotencyKey: crypto.randomUUID() },
+              },
+              "Demo refund recorded. No money was returned.",
+            )
+          }
+        />
       ) : (
         <div className="user-list">
           {rows.map((u) => (

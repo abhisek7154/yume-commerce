@@ -35,6 +35,17 @@ import {
 } from "./ui.jsx";
 
 const emptyBag = { cart: [], wishlist: [] };
+const demoQrPattern = [
+  "111010111",
+  "101010101",
+  "111111101",
+  "000101010",
+  "111010111",
+  "101110001",
+  "111001111",
+  "100111001",
+  "111010111",
+];
 const route = () => {
   if (location.pathname === "/admin") return "admin";
   return ["shop", "paintings", "wishlist", "bag", "studio", "orders"].includes(
@@ -88,7 +99,8 @@ function App() {
     [working, setWorking] = useState(false),
     [paymentError, setPaymentError] = useState(""),
     [demoPayment, setDemoPayment] = useState(null),
-    [demoMethod, setDemoMethod] = useState("upi");
+    [demoMethod, setDemoMethod] = useState("upi"),
+    [demoScenario, setDemoScenario] = useState("success");
   const [revision, setRevision] = useState(0);
   const pending = useRef(null),
     lock = useRef(false),
@@ -396,8 +408,10 @@ function App() {
           orderId: order.order_id,
           amount: order.amount,
           currency: order.currency,
+          idempotencyKey: crypto.randomUUID(),
         });
         setDemoMethod("upi");
+        setDemoScenario("success");
         release();
         return;
       }
@@ -450,8 +464,26 @@ function App() {
     try {
       const receipt = await api("/checkout/demo/complete", {
         method: "POST",
-        body: { order_id: demoPayment.orderId, method: demoMethod },
+        body: {
+          order_id: demoPayment.orderId,
+          method: demoMethod,
+          scenario: demoScenario,
+          idempotencyKey: demoPayment.idempotencyKey,
+        },
       });
+      if (receipt.status !== "succeeded") {
+        setDemoPayment((current) =>
+          current
+            ? {
+                ...current,
+                idempotencyKey: crypto.randomUUID(),
+                lastAttempt: receipt,
+              }
+            : current,
+        );
+        setPaymentError(receipt.message || "The demo payment did not complete.");
+        return;
+      }
       setDemoPayment(null);
       sessionStorage.removeItem("yume.delivery." + user.id);
       setBag(await api("/bag"));
@@ -459,7 +491,8 @@ function App() {
       notify(
         "Demo order #" +
           receipt.id.slice(0, 8).toUpperCase() +
-          " confirmed. No money was collected.",
+          " confirmed. No money was collected. " +
+          receipt.transactionId,
       );
     } catch (e) {
       setPaymentError(e.message);
@@ -892,19 +925,55 @@ function App() {
           }}
         >
           <p className="demo-payment-note">
-            Simulation only. No payment provider is connected, no payment
-            details are collected, and no money will be charged.
+            <strong>DEMO PAYMENT — No real money will be deducted.</strong>
+            <br />
+            No provider is contacted, no payment details are collected, and no
+            money or cash-on-delivery commitment is made.
           </p>
           <div className="demo-payment-total">
             <span>Demo order total</span>
             <strong>{money(demoPayment.amount, demoPayment.currency)}</strong>
           </div>
+          {demoMethod === "upi" && (
+            <div
+              className="demo-qr"
+              role="img"
+              aria-label="Demonstration QR graphic. Not payable."
+            >
+              <div className="demo-qr-grid" aria-hidden="true">
+                {demoQrPattern.flatMap((row, rowIndex) =>
+                  Array.from(row, (cell, columnIndex) => (
+                    <span
+                      className={cell === "1" ? "marked" : ""}
+                      key={rowIndex + "-" + columnIndex}
+                    />
+                  )),
+                )}
+              </div>
+              <strong>DEMO · NOT PAYABLE</strong>
+            </div>
+          )}
+          {demoMethod === "card" && (
+            <div className="demo-card" aria-label="Fictional demo card">
+              <small>YUME · DEMO</small>
+              <strong>FICTIONAL · NOT PAYABLE</strong>
+            </div>
+          )}
+          {["netbanking", "wallet", "cod"].includes(demoMethod) && (
+            <p className="demo-payment-preview">
+              This {demoMethod === "cod" ? "cash-on-delivery" : demoMethod}{" "}
+              choice is simulated only. No external service or delivery
+              commitment is involved.
+            </p>
+          )}
           <fieldset className="demo-payment-methods">
             <legend>Choose a simulated payment method</legend>
             {[
               ["upi", "UPI"],
               ["card", "Credit or debit card"],
               ["netbanking", "Net banking"],
+              ["wallet", "Digital wallet"],
+              ["cod", "Cash on delivery"],
             ].map(([value, label]) => (
               <label key={value}>
                 <input
@@ -920,6 +989,28 @@ function App() {
               </label>
             ))}
           </fieldset>
+          <label className="demo-scenario">
+            Simulated outcome
+            <select
+              value={demoScenario}
+              disabled={working}
+              onChange={(event) => setDemoScenario(event.target.value)}
+            >
+              <option value="success">Successful payment</option>
+              <option value="failure">Declined payment</option>
+              <option value="pending">Pending payment</option>
+              <option value="cancelled">Cancelled payment</option>
+              <option value="timeout">Timed-out payment</option>
+            </select>
+          </label>
+          {demoPayment.lastAttempt && (
+            <div className="demo-attempt-result" role="status">
+              <strong>Status: {demoPayment.lastAttempt.status}</strong>
+              <small>
+                Demo transaction: {demoPayment.lastAttempt.transactionId}
+              </small>
+            </div>
+          )}
           {paymentError && (
             <p role="alert" className="error">
               {paymentError}
@@ -942,8 +1033,10 @@ function App() {
               onClick={completeDemoPayment}
             >
               {working
-                ? "Completing demo…"
-                : `Pay ${money(demoPayment.amount, demoPayment.currency)} (demo)`}
+                ? "Simulating…"
+                : demoMethod === "cod"
+                  ? "Place demo order"
+                  : "Simulate payment"}
             </button>
           </div>
         </Modal>

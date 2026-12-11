@@ -1,19 +1,16 @@
-import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
+import {
+  createHmac,
+  randomBytes,
+  randomUUID,
+  timingSafeEqual,
+} from "node:crypto";
 import { guard } from "./auth.js";
 import { one } from "./db.js";
-import { field, requireValue } from "./http.js";
+import { field, integer, requireValue } from "./http.js";
 import { checkoutCurrencies, unitAmount } from "../../shared/pricing.mjs";
 
-export function paymentMode(settings) {
-  if (settings.demoPayments) return "demo";
-  if (/^sk_test_[a-zA-Z0-9]+$/.test(settings.stripeSecretKey || ""))
-    return "stripe-test";
-  if (
-    !settings.razorSecret ||
-    !/^(rzp_test_|rzp_live_)[a-zA-Z0-9]+$/.test(settings.razorKey || "")
-  )
-    return "unavailable";
-  return settings.razorKey.startsWith("rzp_live_") ? "live" : "test";
+export function paymentMode() {
+  return "demo";
 }
 
 export function razorpay(settings) {
@@ -198,6 +195,7 @@ async function completeAttempt(
   return id;
 }
 export function paymentRoutes(app, db, gateway) {
+  gateway = { ...gateway, mode: "demo" };
   app.post("/api/checkout", guard(), async (req, res) => {
     const user = req.user.id;
     const currency = req.body?.currency ?? "INR";
@@ -344,16 +342,31 @@ export function paymentRoutes(app, db, gateway) {
       "Simulated checkout is not enabled.",
     );
     const order = req.body.order_id;
-    const method = req.body.method ?? null;
+    const method = req.body.method;
+    const scenario = req.body.scenario ?? "success";
+    const idempotencyKey = req.body.idempotencyKey;
+    const methods = ["upi", "card", "netbanking", "wallet", "cod"];
+    const scenarios = ["success", "failure", "pending", "cancelled", "timeout"];
     requireValue(
-      method === null || ["upi", "card", "netbanking"].includes(method),
+      methods.includes(method),
       400,
       "Choose a simulated payment method.",
+    );
+    requireValue(
+      scenarios.includes(scenario),
+      400,
+      "Choose a valid demo payment outcome.",
     );
     requireValue(
       typeof order === "string" && /^demo_order_[a-f0-9]{32}$/.test(order),
       400,
       "Invalid demo checkout.",
+    );
+    requireValue(
+      typeof idempotencyKey === "string" &&
+        /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(idempotencyKey),
+      400,
+      "Invalid demo payment attempt.",
     );
     const result = await db.transaction(async (tx) => {
       await tx.query("SELECT id FROM users WHERE id=$1 FOR UPDATE", [
@@ -365,11 +378,256 @@ export function paymentRoutes(app, db, gateway) {
         [order, req.user.id],
       );
       requireValue(attempt, 404, "Checkout not found.");
-      const payment = "demo_pay_" + attempt.id.replaceAll("-", "");
-      return completeAttempt(tx, attempt, req.user.id, payment, "demo", method);
+      let payment = await one(
+        tx,
+        "SELECT * FROM payments WHERE checkout_attempt_id=$1 FOR UPDATE",
+        [attempt.id],
+      );
+      if (!payment) {
+        payment = await one(
+          tx,
+          "INSERT INTO payments(id,checkout_attempt_id,user_id,provider,mode,method,currency,amount,status,idempotency_key) VALUES($1,$2,$3,'demo','demo',$4,$5,$6,'pending',$7) RETURNING *",
+          [
+            randomUUID(),
+            attempt.id,
+            req.user.id,
+            method,
+            attempt.currency,
+            attempt.charge_amount ?? attempt.amount,
+            "checkout:" + attempt.id,
+          ],
+        );
+      }
+      const previous = await one(
+        tx,
+        `SELECT pa.status,pa.provider_reference,p.checkout_attempt_id,p.status AS payment_status,
+          p.transaction_id,p.order_id FROM payment_attempts pa JOIN payments p ON p.id=pa.payment_id
+          WHERE pa.idempotency_key=$1 FOR UPDATE OF pa,p`,
+        [idempotencyKey],
+      );
+      if (previous) {
+        requireValue(
+          previous.checkout_attempt_id === attempt.id,
+          409,
+          "This demo payment attempt belongs to another checkout.",
+        );
+        return {
+          status: previous.status,
+          id: previous.order_id,
+          transactionId: previous.provider_reference,
+          demo: true,
+        };
+      }
+      if (payment.status === "succeeded") {
+        return {
+          status: payment.status,
+          id: payment.order_id,
+          transactionId: payment.transaction_id,
+          demo: true,
+        };
+      }
+      if (payment.status === "refunded" || payment.status === "partially_refunded") {
+        return {
+          status: payment.status,
+          id: payment.order_id,
+          transactionId: payment.transaction_id,
+          demo: true,
+        };
+      }
+      const outcomes = {
+        success: ["succeeded", ""],
+        failure: ["failed", "The simulated payment was declined."],
+        pending: ["pending", "The simulated payment is pending. You can retry."],
+        cancelled: ["cancelled", "The simulated payment was cancelled."],
+        timeout: ["timed_out", "The simulated payment timed out. You can retry."],
+      };
+      const [status, reason] = outcomes[scenario];
+      const attemptNumber = await one(
+        tx,
+        "SELECT coalesce(max(attempt_number),0)::int+1 AS value FROM payment_attempts WHERE payment_id=$1",
+        [payment.id],
+      );
+      const transactionId =
+        "YUME-DEMO-TXN-" + randomBytes(4).toString("hex").toUpperCase();
+      await tx.query(
+        "INSERT INTO payment_attempts(id,payment_id,attempt_number,method,status,idempotency_key,provider_reference,error_details,completed_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,CASE WHEN $5='pending' THEN NULL ELSE now() END)",
+        [
+          randomUUID(),
+          payment.id,
+          attemptNumber.value,
+          method,
+          status,
+          idempotencyKey,
+          transactionId,
+          reason,
+        ],
+      );
+      await tx.query(
+        "INSERT INTO payment_events(id,payment_id,provider,provider_event_id,event_type,payload) VALUES($1,$2,'demo',$3,$4,$5::jsonb)",
+        [
+          randomUUID(),
+          payment.id,
+          idempotencyKey,
+          "payment." + status,
+          JSON.stringify({ method, scenario, status }),
+        ],
+      );
+      let orderId = null;
+      if (status === "succeeded") {
+        orderId = await completeAttempt(
+          tx,
+          attempt,
+          req.user.id,
+          transactionId,
+          "demo",
+          method,
+        );
+      }
+      await tx.query(
+        "UPDATE payments SET method=$1,status=$2,transaction_id=$3,failure_reason=$4,order_id=$5,verified_at=CASE WHEN $2='succeeded' THEN now() ELSE NULL END WHERE id=$6",
+        [
+          method,
+          status,
+          status === "succeeded" ? transactionId : null,
+          reason,
+          orderId,
+          payment.id,
+        ],
+      );
+      return {
+        status,
+        id: orderId,
+        transactionId,
+        message: reason,
+        demo: true,
+      };
     });
-    res.json({ id: result, demo: true });
+    res.json(result);
   });
+  const paymentColumns = `
+    SELECT p.id,p.order_id,p.provider,p.mode,p.method,p.currency,p.amount,p.status,
+      p.transaction_id,p.failure_reason,p.created_at,p.verified_at,
+      coalesce((SELECT json_agg(json_build_object(
+        'attemptNumber',pa.attempt_number,'method',pa.method,'status',pa.status,
+        'reference',pa.provider_reference,'error',pa.error_details,'createdAt',pa.created_at
+      ) ORDER BY pa.attempt_number) FROM payment_attempts pa WHERE pa.payment_id=p.id),'[]'::json) AS attempts,
+      coalesce((SELECT json_agg(json_build_object(
+        'id',r.id,'amount',r.amount,'reason',r.reason,'status',r.status,
+        'reference',r.provider_refund_id,'createdAt',r.created_at
+      ) ORDER BY r.created_at) FROM refunds r WHERE r.payment_id=p.id),'[]'::json) AS refunds
+    FROM payments p`;
+  app.get("/api/payments", guard(), async (req, res) => {
+    const data = await db.query(
+      paymentColumns + " WHERE p.user_id=$1 ORDER BY p.created_at DESC",
+      [req.user.id],
+    );
+    res.json(data.rows);
+  });
+  app.get("/api/admin/payments", guard("admin"), async (req, res) => {
+    const data = await db.query(
+      paymentColumns + " ORDER BY p.created_at DESC",
+    );
+    res.json(data.rows);
+  });
+  app.post(
+    "/api/admin/payments/:id/refunds",
+    guard("admin"),
+    async (req, res) => {
+      requireValue(
+        gateway.mode === "demo",
+        503,
+        "Only simulated refunds are enabled.",
+      );
+      const reason = field(req.body, "reason", 500);
+      const key = req.body.idempotencyKey;
+      requireValue(
+        typeof key === "string" &&
+          /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(key),
+        400,
+        "Invalid refund request.",
+      );
+      const requestedAmount =
+        req.body.amount === undefined
+          ? null
+          : integer(req.body.amount, 1, 100000000, "amount");
+      const refund = await db.transaction(async (tx) => {
+        const previous = await one(
+          tx,
+          "SELECT * FROM refunds WHERE idempotency_key=$1 FOR UPDATE",
+          [key],
+        );
+        if (previous) {
+          requireValue(
+            previous.payment_id === req.params.id &&
+              previous.reason === reason &&
+              (requestedAmount === null || previous.amount === requestedAmount),
+            409,
+            "This refund key was already used for a different request.",
+          );
+          return previous;
+        }
+        const payment = await one(
+          tx,
+          "SELECT * FROM payments WHERE id=$1 FOR UPDATE",
+          [req.params.id],
+        );
+        requireValue(payment, 404, "Payment not found.");
+        requireValue(
+          payment.provider === "demo" && payment.mode === "demo",
+          409,
+          "Only demo payments can be refunded in the current payment mode.",
+        );
+        requireValue(
+          ["succeeded", "partially_refunded"].includes(payment.status),
+          409,
+          "Only successful demo payments can be refunded.",
+        );
+        const refunded = await one(
+          tx,
+          "SELECT coalesce(sum(amount),0)::int AS value FROM refunds WHERE payment_id=$1 AND status='completed'",
+          [payment.id],
+        );
+        const remaining = payment.amount - refunded.value;
+        const amount = requestedAmount ?? remaining;
+        requireValue(
+          remaining > 0 && amount <= remaining,
+          409,
+          "Refund exceeds the remaining demo payment balance.",
+        );
+        const refundId = randomUUID();
+        const reference =
+          "YUME-DEMO-REF-" + randomBytes(4).toString("hex").toUpperCase();
+        const inserted = await one(
+          tx,
+          "INSERT INTO refunds(id,payment_id,amount,reason,status,idempotency_key,provider_refund_id,completed_at) VALUES($1,$2,$3,$4,'completed',$5,$6,now()) RETURNING *",
+          [refundId, payment.id, amount, reason, key, reference],
+        );
+        const nextStatus =
+          refunded.value + amount === payment.amount
+            ? "refunded"
+            : "partially_refunded";
+        await tx.query("UPDATE payments SET status=$1 WHERE id=$2", [
+          nextStatus,
+          payment.id,
+        ]);
+        await tx.query(
+          "INSERT INTO payment_events(id,payment_id,provider,provider_event_id,event_type,payload) VALUES($1,$2,'demo',$3,'refund.completed',$4::jsonb)",
+          [
+            randomUUID(),
+            payment.id,
+            "refund:" + key,
+            JSON.stringify({ amount, reason, simulated: true }),
+          ],
+        );
+        return inserted;
+      });
+      res.status(201).json({
+        ...refund,
+        simulated: true,
+        message: "Demo refund recorded. No money was returned.",
+      });
+    },
+  );
   app.post("/api/checkout/stripe/verify", guard(), async (req, res) => {
     requireValue(
       gateway.mode === "stripe-test" && gateway.stripeSession,

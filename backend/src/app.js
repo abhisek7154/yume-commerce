@@ -8,7 +8,8 @@ import { orderRoutes } from "./orders.js";
 import { paymentMode, paymentRoutes, razorpay } from "./payments.js";
 import { checkoutCurrencies } from "../../shared/pricing.mjs";
 
-export function createApp(db, settings, gateway = razorpay(settings)) {
+export function createApp(db, settings) {
+  const gateway = razorpay(settings);
   const app = express();
   if (settings.production) app.set("trust proxy", 1);
   app.use(helmet(), cors({ origin: settings.origin }));
@@ -25,8 +26,8 @@ export function createApp(db, settings, gateway = razorpay(settings)) {
   app.get("/api/settings", (req, res) =>
     res.json({
       demoAccounts: settings.demo,
-      paymentMode: gateway.mode || paymentMode(settings),
-      currencies: checkoutCurrencies(gateway.mode || paymentMode(settings)),
+      paymentMode: paymentMode(settings),
+      currencies: checkoutCurrencies(paymentMode(settings)),
     }),
   );
   authRoutes(app, db, settings);

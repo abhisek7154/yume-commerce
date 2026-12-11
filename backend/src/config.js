@@ -13,13 +13,9 @@ export const config = {
   demo:
     env.DEMO_ACCOUNTS === "true" ||
     (!env.DEMO_ACCOUNTS && env.NODE_ENV !== "production"),
-  demoPayments: env.DEMO_PAYMENTS === "true",
   adminEmail: env.ADMIN_EMAIL,
   adminPassword: env.ADMIN_PASSWORD,
   cloud: env.CLOUDINARY_CLOUD_NAME,
   cloudKey: env.CLOUDINARY_API_KEY,
   cloudSecret: env.CLOUDINARY_API_SECRET,
-  razorKey: env.RAZORPAY_KEY_ID,
-  razorSecret: env.RAZORPAY_KEY_SECRET,
-  stripeSecretKey: env.STRIPE_SECRET_KEY,
 };
