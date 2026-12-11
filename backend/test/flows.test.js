@@ -257,6 +257,7 @@ test("A painting can be published with a stored photo, found by medium and edite
       description: "Study on paper.",
       price: 250000,
       photoData: photo.toString("base64"),
+      gallery: [{ photoData: photo.toString("base64") }],
     };
     await request("/products", {
       token: buyer.token,
@@ -290,6 +291,8 @@ test("A painting can be published with a stored photo, found by medium and edite
       method: "PUT",
       body: { ...product, dimensions: "21 × 30 cm" },
     });
+    assert.equal(product.gallery.length, 1);
+    assert.deepEqual(edited.gallery, product.gallery);
     assert.equal(edited.image, product.image);
     assert.equal(edited.dimensions, "21 × 30 cm");
   } finally {

@@ -55,3 +55,4 @@ ALTER TABLE orders ADD COLUMN IF NOT EXISTS delivered_at timestamptz;
 ALTER TABLE checkout_attempts ADD COLUMN IF NOT EXISTS currency text NOT NULL DEFAULT 'INR';
 ALTER TABLE checkout_attempts ADD COLUMN IF NOT EXISTS charge_amount integer;
 ALTER TABLE order_items ADD COLUMN IF NOT EXISTS charge_price integer;
+ALTER TABLE products ADD COLUMN IF NOT EXISTS gallery jsonb NOT NULL DEFAULT '[]';

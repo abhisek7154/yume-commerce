@@ -46,7 +46,7 @@ export async function uploadImage(file) {
       const photo = canvas.toDataURL("image/webp", 0.82);
       if (
         !photo.startsWith("data:image/webp;base64,") ||
-        photo.length > 1400000
+        photo.length > 1050000
       )
         throw new Error("Choose a smaller photograph or export it as WebP.");
       return { photoData: photo.split(",")[1] };

@@ -6,11 +6,12 @@ import {
   X,
   SearchX,
 } from "lucide-react";
-import { api, imageSource } from "./api.js";
+import { api } from "./api.js";
 import { Empty, ProductCard, Modal, IconButton } from "./ui.jsx";
 
 import { categories, previewCatalog } from "./preview.js";
 import { prices as currencyPrices } from "../../shared/pricing.mjs";
+import { PrintRoom } from "./PrintRoom.jsx";
 export { categories };
 export function Catalog({
   saved,
@@ -31,7 +32,6 @@ export function Catalog({
   const [products, setProducts] = useState(null),
     [preview, setPreview] = useState(false),
     [revision, setRevision] = useState(0);
-  const [cover, setCover] = useState(null);
   const section = useRef(null),
     search = useRef(null);
   const scroll = () =>
@@ -78,19 +78,6 @@ export function Catalog({
           if (!Array.isArray(data.products)) throw new Error("Invalid catalog");
           if (!controller.signal.aborted) {
             setProducts(data.products);
-            if (
-              (!category || category === "Paintings") &&
-              !query &&
-              !prices.min &&
-              !prices.max
-            ) {
-              const art = data.products.filter(
-                (p) => p.category === "Paintings",
-              );
-              setCover(
-                art.find((p) => p.name === "Reed Water") || art[0] || null,
-              );
-            }
             setPreview(false);
           }
         } catch {
@@ -115,39 +102,7 @@ export function Catalog({
   };
   return (
     <>
-      <section className="hero shell" aria-labelledby="hero-title">
-        <div className="hero-copy">
-          <div className="eyebrow">Yume studio</div>
-          <h1 id="hero-title">
-            The print <em>room.</em>
-          </h1>
-          <p>
-            A river bend, a flowering branch, a tide pool. Three studies for the
-            wall.
-          </p>
-          <button className="primary" onClick={() => onCategory("Paintings")}>
-            Shop paintings
-          </button>
-        </div>
-        <figure className="hero-photo">
-          <button
-            className="hero-print"
-            aria-label={
-              cover
-                ? "View featured painting: " + cover.name
-                : "Browse studio paintings"
-            }
-            onClick={() => (cover ? inspect(cover) : onCategory("Paintings"))}
-          >
-            <img
-              src={cover ? imageSource(cover.image) : "/images/reed-water.webp"}
-              alt={cover?.name || "Reed Water"}
-              fetchPriority="high"
-            />
-          </button>
-          <figcaption>{cover?.name || "Reed Water"}</figcaption>
-        </figure>
-      </section>
+      <PrintRoom {...{ inspect, onCategory, currency, revision }} />
       <section className="collection shell" id="collection" ref={section}>
         <div className="section-title">
           <div className="title-pair">

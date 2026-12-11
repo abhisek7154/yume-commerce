@@ -79,6 +79,28 @@ try {
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto(origin);
   await page.locator(".product").first().waitFor();
+  await page.waitForFunction(
+    () =>
+      document.querySelectorAll(".product").length === 9 &&
+      document.querySelector(".hero")?.dataset.autoplay === "true",
+  );
+  const firstArtwork = await page
+    .locator(".hero-print")
+    .getAttribute("aria-label");
+  await page.waitForTimeout(7700);
+  assert.notEqual(
+    await page.locator(".hero-print").getAttribute("aria-label"),
+    firstArtwork,
+    "The featured artwork advances automatically",
+  );
+  await page
+    .getByRole("button", { name: "Pause automatic artwork rotation" })
+    .click();
+  assert.equal(await page.locator(".hero").getAttribute("data-autoplay"), "false");
+  await page
+    .getByRole("button", { name: "Resume automatic artwork rotation" })
+    .click();
+  assert.equal(await page.locator(".hero").getAttribute("data-autoplay"), "true");
   await page.evaluate(() => document.fonts.ready);
   assert.equal(await page.locator(".product").count(), 9);
   const petal = page.locator(".brand-link .crest i").first();
@@ -114,6 +136,15 @@ try {
     ),
   );
   await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.waitForFunction(
+    () => document.querySelector(".hero")?.dataset.autoplay === "false",
+  );
+  assert.equal(
+    await page
+      .getByRole("button", { name: "Pause automatic artwork rotation" })
+      .count(),
+    0,
+  );
   assert.equal(
     await petal.evaluate((el) => getComputedStyle(el).animationName),
     "none",
@@ -136,10 +167,20 @@ try {
   await page.waitForFunction(
     () => document.querySelectorAll(".product").length === 3,
   );
-  await page
-    .getByRole("button", { name: "View featured painting: Reed Water" })
-    .click();
-  await page.getByRole("dialog").getByText("18 × 12 cm, unframed").waitFor();
+  const featured = page.getByRole("button", {
+    name: /^View featured painting:/,
+  });
+  const original = await featured.getAttribute("aria-label");
+  await page.getByRole("button", { name: "Next painting" }).click();
+  assert.notEqual(await featured.getAttribute("aria-label"), original);
+  await page.getByRole("button", { name: "Previous painting" }).click();
+  assert.equal(await featured.getAttribute("aria-label"), original);
+  await featured.click();
+  const gallery = page.getByRole("region", { name: "Product gallery" });
+  await gallery.getByRole("button", { name: "Wall preview" }).click();
+  await gallery.locator("img[alt$='Wall preview']").waitFor();
+  await gallery.getByRole("button", { name: "Detail" }).click();
+  await gallery.locator("img[alt$='Detail']").waitFor();
   await page.getByRole("button", { name: "Close dialog" }).click();
   await page.route("**/api/catalog?**", (route) =>
     route.fulfill({ status: 503, body: "Waking up" }),
@@ -179,10 +220,20 @@ try {
     name: "Shopping bag summary",
   });
   await page.getByLabel("Shop currency").selectOption("USD");
-  await quickBag.getByText("$51.73", { exact: true }).waitFor();
+  await quickBag.getByRole("button", { name: /Bag summary/ }).hover();
+  await quickBag
+    .locator(".bag-subtotal")
+    .getByText("$51.73", { exact: true })
+    .waitFor();
   await page.reload();
-  await quickBag.getByText("$51.73", { exact: true }).waitFor();
+  await quickBag.getByRole("button", { name: /Bag summary/ }).hover();
+  await quickBag
+    .locator(".bag-subtotal")
+    .getByText("$51.73", { exact: true })
+    .waitFor();
   await page.getByLabel("Shop currency").selectOption("INR");
+  await quickBag.getByRole("button", { name: /Bag summary/ }).focus();
+  await quickBag.getByRole("button", { name: /Bag summary/ }).press("Enter");
   await page.getByRole("button", { name: "View bag", exact: true }).click();
   await page.reload();
   await page.getByRole("heading", { name: "Halo Paper Pendant" }).waitFor();
@@ -326,8 +377,11 @@ try {
     .getByLabel("Description")
     .fill("A test listing in the temporary shop.");
   await page
-    .locator('input[type="file"]')
+    .getByLabel(/^Product image/)
     .setInputFiles(root + "/public/images/halo.webp");
+  await page
+    .getByLabel(/^Additional photographs/)
+    .setInputFiles(root + "/public/images/halo-angle.webp");
   await page.getByRole("button", { name: "Save product" }).click();
   const painting = page
     .locator(".inventory-row")
@@ -338,7 +392,7 @@ try {
   await page.getByText("buyer@yume.example").waitFor();
   assert.deepEqual(errors, []);
   console.log(
-    "Desktop, mobile, logo motion, reduced motion, filters, guest bag, wishlist, Stripe test return, demo checkout, and painting upload in the admin studio passed.",
+    "Desktop, mobile, artwork autoplay and pause controls, reduced motion, filters, guest bag, wishlist, Stripe test return, demo checkout, and painting upload in the admin studio passed.",
   );
 } finally {
   await browser?.close();

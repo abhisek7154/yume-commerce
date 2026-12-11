@@ -12,7 +12,7 @@ export function createApp(db, settings, gateway = razorpay(settings)) {
   const app = express();
   if (settings.production) app.set("trust proxy", 1);
   app.use(helmet(), cors({ origin: settings.origin }));
-  app.use("/api/products", express.json({ limit: "1500kb" }));
+  app.use("/api/products", express.json({ limit: "5600kb" }));
   app.use(express.json({ limit: "32kb" }));
   app.use("/api", (_req, res, next) => {
     res.set("Cache-Control", "no-store");

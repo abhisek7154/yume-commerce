@@ -3,9 +3,9 @@
 **Yume — Role-Based E-Commerce Platform**  
 *Where dreams meet everyday essentials.*
 
-Yume is a Japanese-inspired design shop with separate buyer, seller and administrator workflows. The storefront pairs an ivory and lavender palette with original interior and product imagery. The room photograph links to the chair and pendant pictured. The four-petal mark makes one turn on hover, keyboard focus or touch, then settles back into place. Motion follows the visitor’s reduced-motion preference.
+Yume is a Japanese-inspired design shop with separate buyer, seller and administrator workflows. The storefront pairs an ivory and lavender palette with original interior and product imagery. The print room shows current paintings with their catalog descriptions and prices. Visitors can browse each print, examine a close-up, and preview it framed. Sellers can add up to three more photographs per piece. The four-petal mark makes one turn on hover, keyboard focus or touch, then settles back into place. Motion follows the visitor’s reduced-motion preference.
 
-![Yume storefront with the slow living edit and product collection](docs/shop-desktop.png)
+![Yume storefront and product collection](docs/shop-desktop.png)
 
 ## Review the submission
 

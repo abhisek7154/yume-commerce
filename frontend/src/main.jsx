@@ -17,10 +17,11 @@ import "@fontsource/dm-sans/latin-600.css";
 import "@fontsource/instrument-serif/latin-400.css";
 import "@fontsource/instrument-serif/latin-400-italic.css";
 import "./style.css";
-import { api, imageSource, money, loadCheckout } from "./api.js";
+import { api, money, loadCheckout } from "./api.js";
 import { accountBag, readGuestCart, updateGuestCart } from "./guestCart.js";
 import { cartAmount, unitAmount, prices } from "../../shared/pricing.mjs";
 import { Catalog, categories } from "./Catalog.jsx";
+import { ProductGallery, FloatingBag } from "./ShopDetails.jsx";
 import { Studio } from "./Studio.jsx";
 import { Account } from "./Account.jsx";
 import {
@@ -817,13 +818,7 @@ function App() {
       {piece && (
         <Modal title="Product details" wide close={() => setPiece(null)}>
           <div className="piece-detail">
-            <img
-              className={
-                piece.category === "Paintings" ? "painting-photo" : undefined
-              }
-              src={imageSource(piece.image)}
-              alt={piece.name}
-            />
+            <ProductGallery key={piece.id} piece={piece} />
             <div>
               <p className="type">{piece.category}</p>
               <h2>{piece.name}</h2>
@@ -954,26 +949,16 @@ function App() {
         </Modal>
       )}
       {showBottomBag && (
-        <aside className="bottom-bag" aria-label="Shopping bag summary">
-          <ShoppingBag size={20} aria-hidden="true" />
-          <div>
-            <span role="status">
-              {toastBag && toast
-                ? toast
-                : `${count} ${count === 1 ? "item" : "items"} in your bag`}
-            </span>
-            <strong>{money(cartAmount(bag.cart, currency), currency)}</strong>
-          </div>
-          <button
-            className="bottom-bag-action"
-            onClick={() => {
-              setToast("");
-              go("bag");
-            }}
-          >
-            View bag
-          </button>
-        </aside>
+        <FloatingBag
+          items={bag.cart}
+          count={count}
+          currency={currency}
+          message={toastBag ? toast : ""}
+          openBag={() => {
+            setToast("");
+            go("bag");
+          }}
+        />
       )}
       {toast && !(toastBag && showBottomBag) && (
         <div className="toast" role="status">

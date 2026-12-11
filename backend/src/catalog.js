@@ -155,6 +155,46 @@ export function catalogRoutes(app, db, settings) {
       400,
       "Enter dimensions in 80 characters or fewer.",
     );
+    const existing = previous
+      ? [previous.image, ...(previous.gallery || [])]
+      : [];
+    const image = await storeImage(tx, body, existing, actor);
+    let gallery = previous?.gallery || [];
+    if (body.gallery !== undefined) {
+      requireValue(
+        Array.isArray(body.gallery) && body.gallery.length <= 3,
+        400,
+        "Choose up to three additional photographs.",
+      );
+      gallery = [];
+      for (const entry of body.gallery) {
+        const photo = typeof entry === "string" ? { image: entry } : entry;
+        requireValue(
+          photo && typeof photo === "object",
+          400,
+          "Invalid gallery photograph.",
+        );
+        const url = await storeImage(tx, photo, existing, actor);
+        requireValue(
+          url !== image && !gallery.includes(url),
+          400,
+          "Choose different photographs for each view.",
+        );
+        gallery.push(url);
+      }
+    }
+    return [
+      name,
+      category,
+      material,
+      description,
+      price,
+      image,
+      dimensions.trim(),
+      JSON.stringify(gallery),
+    ];
+  }
+  async function storeImage(tx, body, existing, actor) {
     let image;
     if (body.photoData !== undefined) {
       requireValue(
@@ -181,7 +221,7 @@ export function catalogRoutes(app, db, settings) {
     } else {
       image = field(body, "image", 600);
     }
-    if (!body.photoData && image !== previous?.image) {
+    if (!body.photoData && !existing.includes(image)) {
       let url;
       try {
         url = new URL(image);
@@ -219,15 +259,7 @@ export function catalogRoutes(app, db, settings) {
         "Upload an image to this shop’s Cloudinary account.",
       );
     }
-    return [
-      name,
-      category,
-      material,
-      description,
-      price,
-      image,
-      dimensions.trim(),
-    ];
+    return image;
   }
   async function owned(tx, id, user) {
     const product = await one(
@@ -248,7 +280,7 @@ export function catalogRoutes(app, db, settings) {
       const args = await fields(tx, req.body, null, req.user.id);
       return one(
         tx,
-        "INSERT INTO products(name,category,material,description,price,image,dimensions,id,owner_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *",
+        "INSERT INTO products(name,category,material,description,price,image,dimensions,gallery,id,owner_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *",
         [...args, randomUUID(), req.user.id],
       );
     });
@@ -260,7 +292,7 @@ export function catalogRoutes(app, db, settings) {
         const old = await owned(tx, req.params.id, req.user);
         return one(
           tx,
-          "UPDATE products SET name=$1,category=$2,material=$3,description=$4,price=$5,image=$6,dimensions=$7 WHERE id=$8 RETURNING *",
+          "UPDATE products SET name=$1,category=$2,material=$3,description=$4,price=$5,image=$6,dimensions=$7,gallery=$8 WHERE id=$9 RETURNING *",
           [...(await fields(tx, req.body, old, req.user.id)), old.id],
         );
       }),

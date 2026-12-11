@@ -163,6 +163,9 @@ function ProductForm({ piece, close, done }) {
   const [file, setFile] = useState(null),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
+  const [gallery, setGallery] = useState(() =>
+    (piece.gallery || []).map((image) => ({ image })),
+  );
   async function submit(e) {
     e.preventDefault();
     const data = Object.fromEntries(new FormData(e.currentTarget));
@@ -181,6 +184,11 @@ function ProductForm({ piece, close, done }) {
           dimensions: data.dimensions || "",
           description: data.description,
           price: Math.round(Number(data.price) * 100),
+          gallery: await Promise.all(
+            gallery.map((entry) =>
+              entry.file ? uploadImage(entry.file) : entry,
+            ),
+          ),
           ...imageFields,
         },
       });
@@ -277,6 +285,37 @@ function ProductForm({ piece, close, done }) {
           />
           <small>JPG, PNG or WebP up to 5 MB</small>
         </label>
+        <label>
+          Additional photographs ({gallery.length}/3)
+          <input
+            type="file"
+            multiple
+            accept="image/jpeg,image/png,image/webp"
+            disabled={gallery.length >= 3 || busy}
+            onChange={(e) => {
+              const files = Array.from(e.target.files);
+              e.target.value = "";
+              if (files.length + gallery.length > 3)
+                return setError("Choose up to three additional photographs.");
+              setError("");
+              setGallery([...gallery, ...files.map((file) => ({ file }))]);
+            }}
+          />
+        </label>
+        {gallery.map((entry, i) => (
+          <div key={i} className="upload-view">
+            {entry.image && <img src={imageSource(entry.image)} alt="" />}
+            <span>{entry.file?.name || "Photograph " + (i + 2)}</span>
+            <button
+              type="button"
+              disabled={busy}
+              aria-label={"Remove photograph " + (i + 2)}
+              onClick={() => setGallery(gallery.filter((_, n) => n !== i))}
+            >
+              Remove
+            </button>
+          </div>
+        ))}
         {error && (
           <p role="alert" className="error">
             {error}
