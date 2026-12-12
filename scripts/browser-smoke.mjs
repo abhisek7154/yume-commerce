@@ -416,6 +416,37 @@ try {
   await page.getByText("Demo order · no charge · Card").waitFor();
   await page.getByText("Delivery details", { exact: true }).click();
   await page.getByText("12 Sample Street", { exact: false }).waitFor();
+  const receiptPath = await page.getByRole("link", { name: "View receipt" }).getAttribute("href");
+  const receiptId = new URL(receiptPath, origin).searchParams.get("order");
+  await page.route("**/api/checkout/stripe/verify", (r) => r.fulfill({ json: { id: receiptId, stripe: true } }));
+  await page.goto(origin + "/?checkout=success&session_id=cs_test_receipt");
+  await page.getByRole("heading", { name: "Your order receipt" }).waitFor();
+  assert.equal(new URL(page.url()).searchParams.get("order"), receiptId);
+  await page.reload();
+  await page.locator(".receipt-page .order-item").first().waitFor();
+  assert.match(await page.locator(".receipt-page .order-total").innerText(), /₹9,600/);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  for (const width of [320, 390, 768, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+    assert.equal(await page.locator(".receipt-heading").evaluate((el) => getComputedStyle(el).animationName), "none");
+  }
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.unroute("**/api/checkout/stripe/verify");
+  const baseTransfer = {
+    provider: "upi", status: "pending", created_at: "2026-12-12", checkout_items: [{ name: "Reed Water" }],
+  };
+  await page.route("**/api/payments", (r) => r.fulfill({ json: [
+    { ...baseTransfer, id: "draft", amount: 100 },
+    { ...baseTransfer, id: "submitted", amount: 164000, status: "pending_verification", upi_reference: "123456789012" },
+  ] }));
+  await page.goto(origin + "/orders");
+  await page.getByText("Awaiting bank confirmation", { exact: false }).waitFor();
+  const unfinished = page.locator(".transfer-drafts");
+  assert.equal(await unfinished.locator(".transfer-list").isVisible(), false);
+  await unfinished.locator("summary").click();
+  await unfinished.getByText("₹1", { exact: true }).waitFor();
+  await page.unroute("**/api/payments");
   await page.getByRole("button", { name: "Shop all", exact: true }).click();
   await page
     .locator("#collection")

@@ -1,6 +1,7 @@
 import { guard } from "./auth.js";
 import { one } from "./db.js";
 import { requireValue } from "./http.js";
+import { fulfillmentStages } from "../../shared/fulfillment.mjs";
 
 export function orderRoutes(app, db) {
   app.get("/api/orders", guard(), async (req, res) => {
@@ -36,7 +37,7 @@ export function orderRoutes(app, db) {
         "Shipment details are too long.",
       );
     requireValue(
-      ["Payment Pending", "Order Confirmed", "Processing", "Packed", "Shipped", "Out for Delivery", "Delivered", "Cancelled"].includes(status),
+      ["Payment Pending", "Cancelled", ...fulfillmentStages].includes(status),
       400,
       "Invalid order status.",
     );
@@ -54,13 +55,18 @@ export function orderRoutes(app, db) {
       409,
       "Stripe test payments cannot enter real fulfillment.",
     );
+    const previousStages = status === "Cancelled"
+      ? ["Payment Pending", "Order Placed", "Order Confirmed", "Processing", "Packed"]
+      : fulfillmentStages.includes(status)
+        ? ["Order Placed", ...fulfillmentStages.slice(0, fulfillmentStages.indexOf(status))]
+        : [];
     const order = await one(
       db,
       `UPDATE orders SET status=$1,carrier=coalesce($3,carrier),tracking_number=coalesce($4,tracking_number),
        shipped_at=CASE WHEN $1='Shipped' THEN coalesce(shipped_at,now()) ELSE shipped_at END,
        delivered_at=CASE WHEN $1='Delivered' THEN coalesce(delivered_at,now()) ELSE delivered_at END
-       WHERE id=$2 AND (status='Processing' OR status=$1 OR (status='Shipped' AND $1='Delivered')) RETURNING id,status`,
-      [status, req.params.id, carrier?.trim(), trackingNumber?.trim()],
+       WHERE id=$2 AND (status=$1 OR status=ANY($5::text[])) RETURNING id,status`,
+      [status, req.params.id, carrier?.trim(), trackingNumber?.trim(), previousStages],
     );
     if (!order) {
       requireValue(

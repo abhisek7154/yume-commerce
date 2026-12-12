@@ -1236,6 +1236,12 @@ test("Direct UPI needs a matched bank credit and creates a single fulfillment or
     assert.equal(orders.length, 1);
     assert.equal(orders[0].status, "Order Confirmed");
     assert.equal(orders[0].payment_mode, "upi");
+    for (const status of ["Processing", "Packed", "Shipped", "Out for Delivery", "Delivered"]) {
+      const updated = await request("/orders/" + orders[0].id, {
+        token: admin.token, method: "PATCH", body: { status },
+      });
+      assert.equal(updated.status, status);
+    }
     await request("/admin/upi/" + duplicatePayment.id + "/review", {
       token: admin.token,
       method: "POST",

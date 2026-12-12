@@ -209,15 +209,18 @@ export function Bag({
       />
     );
   return (
-    <div className="bag-layout">
+    <div className={reviewing ? "bag-layout order-review" : "bag-layout"}>
       <div>
         {reviewing && bag.length > 0 && (
+          <div className="review-heading">
+          <h2>Your items</h2>
           <button
             className="text-btn review-edit"
             onClick={() => navigate("bag")}
           >
             Edit shopping bag
           </button>
+          </div>
         )}
         {bag.map((p) => (
           <div className="bag-row" key={p.id}>
@@ -398,7 +401,7 @@ export function Bag({
                 Pay by UPI
               </span>
               <strong>{money(cartAmount(bag, "INR"), "INR")}</strong>
-              <small>Real INR transfer · Admin bank verification required before fulfillment</small>
+              <small>Real INR transfer · The studio confirms each bank payment</small>
             </button>
           )}
         </aside>

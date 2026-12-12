@@ -2335,29 +2335,18 @@ footer {
 .upi-app-logo { min-width: 0; min-height: 48px; display: grid; place-items: center; padding: 6px; border: 1px solid #ddd5c9; border-radius: 8px; background: #fff; }
 .upi-app-logo .payment-logo { max-width: 100%; max-height: 30px; }
 .direct-upi-label { display: flex; align-items: center; gap: 8px; font-weight: 500; }
-.direct-upi-label .payment-logo { width: 46px; height: 22px; object-fit: contain; }
+.direct-upi-label .payment-logo, .upi-amount .payment-logo, .transfer-receipt .payment-logo { width: 62px; height: 27px; }
 .upi-recipient .text-btn { margin-left: 10px; }
 .upi-recipient small { overflow-wrap: anywhere; }
-.confirmation-page { max-width: 720px; margin: 48px auto; text-align: center; }
-.confirmation-mark { width: 58px; height: 58px; margin: 0 auto 18px; display: grid; place-items: center; border-radius: 50%; background: #edf5ef; color: #315d42; }
-.confirmation-page .eyebrow { text-transform: uppercase; letter-spacing: .14em; font-size: .72rem; }
-.confirmation-card { display: grid; gap: 0; margin: 28px 0; border: 1px solid #ddd5c9; border-radius: 10px; text-align: left; }
-.confirmation-card div { display:flex; justify-content:space-between; gap:16px; padding:14px 18px; border-bottom:1px solid #eee8df; }
-.confirmation-card div:last-child { border-bottom:0; }
-.confirmation-actions { display:flex; justify-content:center; gap:10px; }
 @media (max-width: 560px) {
   .upi-apps { grid-template-columns: repeat(2, 1fr); }
   .checkout-payment-logos { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .checkout-payment-mark .payment-logo { width: min(100%, 72px); }
-  .confirmation-card div { align-items:flex-start; }
-  .confirmation-actions { flex-direction:column; }
   .payment-filters { grid-template-columns: 1fr; }
   .payment-record-head,
   .order-head { flex-wrap: wrap; }
   .payment-record-total { justify-items: start; }
   .order { padding: 14px; }
-  .fulfillment { min-width: 0; overflow-x: auto; padding-bottom: 8px; }
-  .fulfillment li { flex: 0 0 96px; }
   .modal {
     max-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 16px);
     overscroll-behavior: contain;
@@ -2369,4 +2358,92 @@ footer {
   .chip,
   .filter-btn,
   .sort select { min-height: 40px; }
+}
+
+.review-heading, .upi-amount, .order-payment-line, .transfer-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.review-heading { padding-bottom: 12px; }
+.review-heading h2 { font-size: 1.75rem; }
+.review-heading .review-edit { min-height: 44px; margin: 0; }
+.order-review .bag-row > img, .order-item img {
+  object-fit: contain;
+  background: var(--rice);
+}
+.order-review .bag-row > img { width: clamp(58px, 9vw, 94px); height: clamp(64px, 10vw, 100px); }
+.direct-upi-option { align-items: center; background: #fcfdf9; }
+.direct-upi-option:hover, .direct-upi-option:focus-visible { border-color: #66876c; }
+.upi-amount { padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+.receipt-page { max-width: 800px; margin: 0 auto; }
+.receipt-heading { display: flex; align-items: center; gap: clamp(12px, 2vw, 22px); margin: 0 0 26px; }
+.receipt-heading h1 { font-size: clamp(2.5rem, 5.5vw, 4.8rem); line-height: 1; }
+.receipt-emblem {
+  flex: none; width: 48px; height: 48px; border-radius: 50%; display: grid;
+  place-items: center; background: #e4ecdf; color: #31513a;
+}
+.receipt-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.order-receipt-link { display: inline-flex; align-items: center; min-height: 44px; color: #654f72; text-decoration: underline; text-underline-offset: 4px; }
+.order {
+  overflow-wrap: anywhere; min-width: 0; padding: clamp(16px, 3vw, 32px);
+  border-radius: 10px; background: #fffdf9;
+}
+.order-head { gap: 16px; align-items: center; margin-bottom: 16px; }
+.order-head h3 { font-size: clamp(1.65rem, 3vw, 2.25rem); line-height: 1.1; margin-top: 4px; }
+.order-head > div > small { font-size: .8rem; color: var(--muted); }
+.order-head .status { display: inline-flex; align-items: center; gap: 8px; font-weight: 500; }
+.order-head .status::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: #7a6588; }
+.order-head select { max-width: 100%; }
+.order-item img { flex: none; width: 60px; height: 70px; }
+.order-item > span { min-width: 0; }
+.order-item b, .order-total b, .transfer-line b { font-variant-numeric: tabular-nums; }
+.order-payment-line, .transfer-line { padding: 16px 0; color: var(--muted); border-top: 1px solid var(--line); font-size: .88rem; }
+.order-payment-line strong { color: var(--ink); text-align: end; font-weight: 500; }
+.order-total { padding: 14px 0; }
+.order-total b { font-size: 1.18rem; }
+.order-delivery { padding: 0; }
+.order-delivery summary { min-height: 44px; padding: 12px 0; }
+.order-delivery address { margin: 0; padding-bottom: 12px; }
+.transfer-receipt p { margin-bottom: 16px; }
+.transfer-section { margin: 0 0 24px; }
+.transfer-section h3 { font-size: 1.55rem; margin-bottom: 8px; }
+.transfer-drafts { border-top: 1px solid var(--line); margin-top: 18px; }
+.transfer-drafts summary { cursor: pointer; padding: 15px 0; font-weight: 500; }
+.transfer-drafts summary span { color: var(--muted); font-weight: 400; }
+.transfer-list { list-style: none; margin: 0; padding: 0; }
+.transfer-list li {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center;
+  gap: 12px; border-top: 1px solid var(--line); padding: 12px 0;
+}
+.transfer-list li > div { min-width: 0; }
+.transfer-list strong, .transfer-list small { display: block; overflow-wrap: anywhere; }
+.transfer-list small, .transfer-list p { margin-top: 4px; color: var(--muted); font-size: .84rem; }
+.transfer-action { text-align: end; }
+.transfer-action b { display: block; font-variant-numeric: tabular-nums; }
+.transfer-action button { min-height: 44px; }
+.fulfillment { gap: 4px; }
+.fulfillment li { line-height: 1.35; }
+.fulfillment li[aria-current="step"] { font-weight: 600; }
+@media (max-width: 640px) {
+  .receipt-heading { align-items: flex-start; margin-bottom: 20px; }
+  .receipt-emblem { width: 38px; height: 38px; }
+  .receipt-actions { display: grid; }
+  .fulfillment { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 8px; }
+  .order-item { gap: 10px; }
+  .order-item img { width: 44px; height: 52px; }
+  .order-review .bag-row { gap: 10px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes receipt-appear {
+    from { opacity: 0; transform: translateY(6px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  .receipt-heading, .order, .order-review .review-heading, .order-review .summary-box {
+    animation: receipt-appear .27s ease-out both;
+  }
+  .order-delivery[open] address, .order-delivery[open] .shipment-form {
+    animation: receipt-appear .18s ease-out;
+  }
 }

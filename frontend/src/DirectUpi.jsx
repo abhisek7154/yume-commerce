@@ -41,7 +41,7 @@ export function DirectUpi({ payment, close, submitted }) {
           : "This is a real bank transfer. Check the recipient in your UPI app before paying."}
       </p>
       <div className="upi-recipient">
-        <strong>{money(payment.amount, "INR")}</strong>
+        <div className="upi-amount"><strong>{money(payment.amount, "INR")}</strong><PaymentLogo name="UPI" /></div>
         <span>
           {payment.upi_payee}
           <button

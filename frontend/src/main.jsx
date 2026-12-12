@@ -30,6 +30,7 @@ import { ProductGallery, FloatingBag } from "./ShopDetails.jsx";
 import { Studio } from "./Studio.jsx";
 import { PaymentLogo } from "./PaymentLogo.jsx";
 import { DirectUpi } from "./DirectUpi.jsx";
+import { OrderReceipt } from "./OrderReceipt.jsx";
 import { Account } from "./Account.jsx";
 import {
   Brand,
@@ -151,7 +152,6 @@ function App() {
     [demoScenario, setDemoScenario] = useState("success");
   const [directUpi, setDirectUpi] = useState(false);
   const [upiPayment, setUpiPayment] = useState(null);
-  const [confirmedOrder, setConfirmedOrder] = useState(null);
   const [revision, setRevision] = useState(0);
   const pending = useRef(null),
     lock = useRef(false),
@@ -265,10 +265,11 @@ function App() {
       document.removeEventListener("keydown", key);
     };
   }, [categoryMenu]);
-  function go(next) {
+  function go(next, reference) {
     if (next === "admin") history.pushState(null, "", "/admin");
     else if (next === "order-summary") history.pushState(null, "", "/checkout");
-    else if (next === "order-confirmation") history.pushState(null, "", "/order-confirmation");
+    else if (next === "order-confirmation")
+      history.pushState(null, "", "/order-confirmation?" + new URLSearchParams(reference));
     else if (next === "orders") history.pushState(null, "", "/orders");
     else if (location.pathname !== "/" && location.pathname !== "/admin")
       history.pushState(null, "", next === "shop" ? "/" : "/#" + next);
@@ -387,24 +388,20 @@ function App() {
   async function verify(details) {
     sessionStorage.setItem(pendingKey, JSON.stringify(details));
     const isStripe = !!details.stripe_session_id;
-    const receipt = await api(
-      isStripe ? "/checkout/stripe/verify" : "/checkout/verify",
-      {
+    let receipt;
+    try {
+      receipt = await api(isStripe ? "/checkout/stripe/verify" : "/checkout/verify", {
         method: "POST",
         body: isStripe ? { session_id: details.stripe_session_id } : details,
-      },
-    );
+      });
+    } catch (error) {
+      if (error.status === 400 || error.status === 404) sessionStorage.removeItem(pendingKey);
+      throw error;
+    }
     sessionStorage.removeItem(pendingKey);
-    setBag(await api("/bag"));
     setPaymentError("");
-    setConfirmedOrder({
-      id: receipt.id,
-      amount: receipt.amount,
-      currency: receipt.currency || "INR",
-      paymentStatus: isStripe ? "Payment Verified" : "Payment Verified",
-      paymentMethod: isStripe ? "Stripe" : "Payment",
-    });
-    go("order-confirmation");
+    go("order-confirmation", { order: receipt.id });
+    api("/bag").then(setBag).catch((error) => notify(error.message));
     notify(
       isStripe
         ? "Stripe payment verified. Order #" +
@@ -424,7 +421,12 @@ function App() {
       notify("Stripe Checkout canceled. Your bag is unchanged.");
       return;
     }
-    if (checkout !== "success" || !user) return;
+    if (checkout !== "success") return;
+    if (!user) {
+      setPaymentError("Sign in with the account used at checkout to retrieve your receipt.");
+      signIn(null);
+      return;
+    }
     const sessionId = params.get("session_id");
     history.replaceState(null, "", location.pathname + location.hash);
     go("order-summary");
@@ -810,28 +812,13 @@ function App() {
                 )}
               </>
             ) : page === "order-confirmation" ? (
-              <section className="confirmation-page">
-                <div className="confirmation-mark"><Check size={28} /></div>
-                <p className="eyebrow">Order placed</p>
-                <h1>{confirmedOrder?.paymentStatus === "Pending Verification" ? "Payment verification pending" : "Thank you for your order"}</h1>
-                {confirmedOrder ? (
-                  <div className="confirmation-card">
-                    <div><span>Order reference</span><b>#{confirmedOrder.id.slice(0, 8).toUpperCase()}</b></div>
-                    <div><span>Payment</span><b>{confirmedOrder.paymentMethod}</b></div>
-                    <div><span>Payment status</span><b>{confirmedOrder.paymentStatus}</b></div>
-                    <div><span>Total</span><b>{money(confirmedOrder.amount, confirmedOrder.currency)}</b></div>
-                  </div>
-                ) : (
-                  <p>Open your account to review recent order and payment statuses.</p>
-                )}
-                {confirmedOrder?.paymentStatus === "Pending Verification" && (
-                  <p className="preview-note">Real money was transferred only if you completed the UPI payment. YUME will process this order only after an administrator verifies the bank credit.</p>
-                )}
-                <div className="confirmation-actions">
-                  <button className="primary" onClick={() => go("orders")}>Track order</button>
-                  <button className="secondary" onClick={() => collection()}>Continue shopping</button>
-                </div>
-              </section>
+              <OrderReceipt
+                key={(user?.id || "guest") + location.search}
+                ready={ready}
+                user={user}
+                signIn={() => signIn(null)}
+                go={go}
+              />
             ) : !ready ? (
               <p>Loading…</p>
             ) : page === "admin" ? (
@@ -1036,17 +1023,10 @@ function App() {
         <DirectUpi
           payment={upiPayment}
           close={() => setUpiPayment(null)}
-          submitted={async () => {
+          submitted={() => {
             setUpiPayment(null);
-            setBag(await api("/bag"));
-            setConfirmedOrder({
-              id: upiPayment.id,
-              amount: upiPayment.amount,
-              currency: "INR",
-              paymentStatus: "Pending Verification",
-              paymentMethod: "Direct UPI",
-            });
-            go("order-confirmation");
+            go("order-confirmation", { transfer: upiPayment.id });
+            api("/bag").then(setBag).catch((error) => notify(error.message));
             notify("Reference received. Awaiting bank confirmation.");
           }}
         />

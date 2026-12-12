@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { api, imageSource, money, uploadImage } from "./api.js";
 import { prices } from "../../shared/pricing.mjs";
+import { fulfillmentStages as stages } from "../../shared/fulfillment.mjs";
 import { categories } from "./Catalog.jsx";
 import { Empty, IconButton, Modal } from "./ui.jsx";
 
@@ -33,13 +34,12 @@ const methodLabels = {
   cod: "Cash on delivery",
   stripe: "Stripe Checkout",
 };
-const stages = ["Order Confirmed","Processing","Packed","Shipped","Out for Delivery","Delivered"];
 const shortDate = (date) =>
   new Date(date).toLocaleDateString("en-IN", {
     day: "numeric",
     month: "short",
   });
-export function Orders({ rows, admin, update }) {
+export function Orders({ rows, admin, update, linkReceipts = false }) {
   if (!rows.length)
     return (
       <Empty
@@ -54,16 +54,12 @@ export function Orders({ rows, admin, update }) {
         <article className="order" key={o.id}>
           <div className="order-head">
             <div>
-              <small>Order #{o.id.slice(0, 8).toUpperCase()}</small>
-              <h3>
+              <small>
                 {new Date(o.created_at).toLocaleDateString("en-IN", {
                   dateStyle: "long",
                 })}
-              </h3>
-              <small>
-                {paymentLabels[o.payment_mode]}
-                {o.demo_method && " · " + methodLabels[o.demo_method]}
               </small>
+              <h3>Order #{o.id.slice(0, 8).toUpperCase()}</h3>
             </div>
             {admin && o.payment_mode !== "stripe-test" ? (
               <select
@@ -79,14 +75,13 @@ export function Orders({ rows, admin, update }) {
               </select>
             ) : (
               <span className="status">
-                {o.status}
-                {o.payment_mode === "stripe-test" && <small> · Test only; not shippable</small>}
+                {o.payment_mode === "stripe-test" && o.status !== "Cancelled" ? "Test order" : o.status}
               </span>
             )}
           </div>
-          <ol className="fulfillment" aria-label="Order progress">
+          {o.payment_mode !== "stripe-test" && stages.includes(o.status) && <ol className="fulfillment" aria-label="Order progress">
             {stages.map((stage, i) => {
-              const date = [o.created_at, o.shipped_at, o.delivered_at][i];
+              const date = { "Order Confirmed": o.created_at, Shipped: o.shipped_at, Delivered: o.delivered_at }[stage];
               return (
                 <li
                   key={stage}
@@ -98,10 +93,10 @@ export function Orders({ rows, admin, update }) {
                 </li>
               );
             })}
-          </ol>
+          </ol>}
           {o.items.map((p, i) => (
             <div className="order-item" key={i}>
-              <img src={imageSource(p.image)} alt="" />
+              <img src={imageSource(p.image)} alt="" loading="lazy" />
               <span>
                 {p.name}
                 <small>Quantity {p.quantity}</small>
@@ -109,6 +104,10 @@ export function Orders({ rows, admin, update }) {
               <b>{money(p.price * p.quantity, o.currency)}</b>
             </div>
           ))}
+          <div className="order-payment-line">
+            <span>Payment</span>
+            <strong>{paymentLabels[o.payment_mode] || "Payment received"}{o.demo_method && " · " + methodLabels[o.demo_method]}</strong>
+          </div>
           <div className="order-total">
             <span>Order total</span>
             <b>{money(o.total, o.currency)}</b>
@@ -135,7 +134,8 @@ export function Orders({ rows, admin, update }) {
               {[o.carrier, o.tracking_number].filter(Boolean).join(" · ")}
             </p>
           )}
-          {admin && (
+          {linkReceipts && <a className="order-receipt-link" href={"/order-confirmation?order=" + encodeURIComponent(o.id)}>View receipt</a>}
+          {admin && o.payment_mode !== "stripe-test" && (
             <details className="order-delivery">
               <summary>Edit shipment details</summary>
               <form
@@ -172,6 +172,37 @@ export function Orders({ rows, admin, update }) {
         </article>
       ))}
     </div>
+  );
+}
+function TransferRows({ payments, open }) {
+  return (
+    <ul className="transfer-list">
+      {payments.map((payment) => {
+        const items = payment.checkout_items || [];
+        const title = items.map((item) => item.name).join(", ") || "UPI checkout";
+        const status = payment.status === "rejected" ? "Transfer declined"
+          : payment.customer_message ? "Details requested"
+          : payment.upi_reference ? "Awaiting bank confirmation" : "No reference submitted";
+        return (
+          <li key={payment.id}>
+            <div>
+              <strong>{title}</strong>
+              <small>{shortDate(payment.created_at)} · {status}</small>
+              {payment.customer_message && <p>{payment.customer_message}</p>}
+              {payment.failure_reason && <p>{payment.failure_reason}</p>}
+            </div>
+            <div className="transfer-action">
+              <b>{money(payment.amount, "INR")}</b>
+              {payment.status !== "rejected" && (
+                <button type="button" className="text-btn" onClick={() => open(payment)}>
+                  {payment.customer_message ? "Update details" : payment.upi_reference ? "View reference" : "View instructions"}
+                </button>
+              )}
+            </div>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 function Payments({ rows, busy, refund, confirmUpi, reviewUpi }) {
@@ -678,6 +709,8 @@ export function Studio({
     [busy, setBusy] = useState(false);
   const [transfers, setTransfers] = useState([]);
   const [openTransfer, setOpenTransfer] = useState(null);
+  const drafts = transfers.filter((p) => p.status === "pending" && !p.upi_reference && !p.customer_message);
+  const submittedTransfers = transfers.filter((p) => p.status !== "pending" || p.upi_reference || p.customer_message);
   const reload = () => setRevision((v) => v + 1);
   useEffect(() => {
     let alive = true;
@@ -799,26 +832,12 @@ export function Studio({
         !error && <p className="loading">Loading…</p>
       ) : tab === "orders" ? (
         <>
-          {transfers.map((p) => (
-            <article className="payment-record" key={p.id}>
-              <strong>{money(p.amount, "INR")} · Direct UPI</strong>
-              <p>
-                Payment status: {p.status.replaceAll("_", " ")}
-                {p.upi_reference && " · Reference " + p.upi_reference}
-              </p>
-              {p.customer_message && (
-                <p>Studio request: {p.customer_message}</p>
-              )}
-              {p.failure_reason && <p>Review note: {p.failure_reason}</p>}
-              {p.status !== "rejected" && (
-                <button className="secondary" onClick={() => setOpenTransfer(p)}>
-                  {p.upi_reference
-                    ? "Update payment information"
-                    : "View payment instructions"}
-                </button>
-              )}
-            </article>
-          ))}
+          {submittedTransfers.length > 0 && (
+            <section className="transfer-section" aria-label="UPI payment updates">
+              <h3>UPI payment updates</h3>
+              <TransferRows payments={submittedTransfers} open={setOpenTransfer} />
+            </section>
+          )}
           {openTransfer && (
             <DirectUpi
               payment={openTransfer}
@@ -829,9 +848,10 @@ export function Studio({
               }}
             />
           )}
-          {(rows.length > 0 || !transfers.length) && (
+          {(rows.length > 0 || !submittedTransfers.length) && (
             <Orders
               rows={rows}
+              linkReceipts={!manager}
               admin={admin}
               update={(o, status, tracking) =>
                 mutate(
@@ -841,6 +861,12 @@ export function Studio({
                 )
               }
             />
+          )}
+          {drafts.length > 0 && (
+            <details className="transfer-drafts">
+              <summary>Unfinished UPI checkouts <span>({drafts.length})</span></summary>
+              <TransferRows payments={drafts} open={setOpenTransfer} />
+            </details>
           )}
         </>
       ) : tab === "products" ? (
